@@ -1,0 +1,764 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'yolnabiz_incidents_v1';
+  const CHANNEL_NAME = 'yolnabiz_live_sync';
+
+  const CATEGORIES = {
+    accident: {
+      id: 'accident',
+      label: 'Kaza',
+      icon: '🚨',
+      color: '#ef4444',
+      softBg: '#fef2f2',
+      keywords: ['kaza', 'çarp', 'carp', 'zincirleme', 'yaralı', 'yarali', 'takla', 'ambulans', 'maddi hasar']
+    },
+    traffic: {
+      id: 'traffic',
+      label: 'Yoğunluk',
+      icon: '🚗',
+      color: '#f59e0b',
+      softBg: '#fffbeb',
+      keywords: ['trafik', 'yoğun', 'yogun', 'kilit', 'dur kalk', 'kuyruk', 'sıkışık', 'sikisik', 'yavaş']
+    },
+    roadwork: {
+      id: 'roadwork',
+      label: 'Yol Çalışması',
+      icon: '🚧',
+      color: '#ea580c',
+      softBg: '#fff7ed',
+      keywords: ['çalışma', 'calisma', 'asfalt', 'kazı', 'kazi', 'kapalı şerit', 'tadilat', 'bariyer', 'inşaat']
+    },
+    hazard: {
+      id: 'hazard',
+      label: 'Tehlike / Engel',
+      icon: '⚠️',
+      color: '#8b5cf6',
+      softBg: '#f5f3ff',
+      keywords: ['çukur', 'cukur', 'taş', 'tas', 'engel', 'yağ', 'cam', 'arızalı', 'ariza', 'hayvan', 'tehlike', 'dökülmüş']
+    },
+    police: {
+      id: 'police',
+      label: 'Polis / Kontrol',
+      icon: '👮',
+      color: '#2563eb',
+      softBg: '#eff6ff',
+      keywords: ['polis', 'çevirme', 'cevirme', 'kontrol', 'radar', 'denetim', 'ekip']
+    },
+    weather: {
+      id: 'weather',
+      label: 'Hava / Buz',
+      icon: '🌧️',
+      color: '#0ea5e9',
+      softBg: '#f0f9ff',
+      keywords: ['buz', 'kar', 'sis', 'su birikintisi', 'sel', 'yağmur', 'yagmur', 'kaygan', 'fırtına']
+    }
+  };
+
+  const SEVERITY_META = {
+    low: { label: 'Düşük', rank: 1 },
+    medium: { label: 'Orta', rank: 2 },
+    high: { label: 'Kritik', rank: 3 }
+  };
+
+  const CRITICAL_WORDS = [
+    'ağır', 'agir', 'zincirleme', 'yaralı', 'yarali', 'kapalı', 'kapali',
+    'ambulans', 'itfaiye', 'kilit', 'acil', 'çok kötü', 'takla', 'alev', 'yangın'
+  ];
+
+  const LOW_WORDS = ['hafif', 'küçük', 'kucuk', 'normal', 'kısa', 'kisa', 'yavaşça'];
+
+  // State
+  let incidents = [];
+  let activeCategory = 'all';
+  let sortMode = 'newest';
+  let pickMode = false;
+  let pendingLatLng = null;
+  let selectedType = 'accident';
+  let selectedSeverity = 'medium';
+  let aiSuggestion = null;
+  let userMarker = null;
+
+  const markersById = new Map();
+  const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+  // DOM References
+  const sidebar = document.getElementById('sidebar');
+  const openSidebarBtn = document.getElementById('openSidebarBtn');
+  const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+  const mapWrapper = document.querySelector('.map-wrapper');
+  const startReportBtn = document.getElementById('startReportBtn');
+  const locateBtn = document.getElementById('locateBtn');
+  const pickBanner = document.getElementById('pickBanner');
+  const cancelPickBtn = document.getElementById('cancelPickBtn');
+  const categoryChips = document.getElementById('categoryChips');
+  const sortSelect = document.getElementById('sortSelect');
+  const incidentFeed = document.getElementById('incidentFeed');
+  const resetDemoBtn = document.getElementById('resetDemoBtn');
+  const statActive = document.getElementById('statActive');
+  const statCritical = document.getElementById('statCritical');
+  const statConfirmations = document.getElementById('statConfirmations');
+  const toastContainer = document.getElementById('toastContainer');
+
+  const searchInput = document.getElementById('searchInput');
+  const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const searchResults = document.getElementById('searchResults');
+
+  const reportModal = document.getElementById('reportModal');
+  const closeModalBtn = document.getElementById('closeModalBtn');
+  const cancelModalBtn = document.getElementById('cancelModalBtn');
+  const reportForm = document.getElementById('reportForm');
+  const modalCoords = document.getElementById('modalCoords');
+  const incidentDesc = document.getElementById('incidentDesc');
+  const aiHint = document.getElementById('aiHint');
+  const aiHintText = document.getElementById('aiHintText');
+  const applyAiBtn = document.getElementById('applyAiBtn');
+  const typeSelector = document.getElementById('typeSelector');
+  const severitySelector = document.getElementById('severitySelector');
+  const reporterName = document.getElementById('reporterName');
+  const roadName = document.getElementById('roadName');
+
+  // Map Init (Istanbul)
+  const map = L.map('map', {
+    zoomControl: true
+  }).setView([41.0369, 28.9990], 12);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap katkıda bulunanları'
+  }).addTo(map);
+
+  // Helpers
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function timeAgo(timestamp) {
+    const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+    if (diffSec < 60) return 'az önce';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} dk önce`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour} sa önce`;
+    return `${Math.floor(diffHour / 24)} gün önce`;
+  }
+
+  function showToast(message) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = message;
+    toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 3200);
+  }
+
+  function generateDemoIncidents() {
+    const now = Date.now();
+    return [
+      {
+        id: 'demo-1',
+        type: 'accident',
+        severity: 'high',
+        description: 'Köprü girişinde 3 araçlı maddi hasarlı kaza. Sol iki şerit kapalı, ekipler yönlendirme yapıyor.',
+        road: '15 Temmuz Şehitler Köprüsü',
+        reporter: 'Mert K.',
+        lat: 41.0451,
+        lng: 29.0342,
+        confirmations: 14,
+        resolved: false,
+        createdAt: now - 7 * 60 * 1000
+      },
+      {
+        id: 'demo-2',
+        type: 'traffic',
+        severity: 'medium',
+        description: 'Barbaros Bulvarı iniş yönünde yoğunluk var, ortalama hız 15 km/s.',
+        road: 'Beşiktaş / Barbaros Blv.',
+        reporter: 'Selin Y.',
+        lat: 41.0485,
+        lng: 29.0077,
+        confirmations: 8,
+        resolved: false,
+        createdAt: now - 16 * 60 * 1000
+      },
+      {
+        id: 'demo-3',
+        type: 'roadwork',
+        severity: 'medium',
+        description: 'Asfalt yenileme çalışması nedeniyle sağ şerit daraltıldı.',
+        road: 'Kadıköy / Bağdat Cad.',
+        reporter: 'Anonim',
+        lat: 40.9698,
+        lng: 29.0642,
+        confirmations: 5,
+        resolved: false,
+        createdAt: now - 34 * 60 * 1000
+      },
+      {
+        id: 'demo-4',
+        type: 'hazard',
+        severity: 'high',
+        description: 'Sağ şeritte derin çukur ve gevşek taşlar var, gece fark etmek zor.',
+        road: 'Taksim / Tarlabaşı Blv.',
+        reporter: 'Emre T.',
+        lat: 41.0365,
+        lng: 28.9781,
+        confirmations: 11,
+        resolved: false,
+        createdAt: now - 48 * 60 * 1000
+      },
+      {
+        id: 'demo-5',
+        type: 'police',
+        severity: 'low',
+        description: 'Rutin trafik kontrol noktası mevcut, belgelerinizi hazır bulundurun.',
+        road: 'Üsküdar Sahil Yolu',
+        reporter: 'Deniz A.',
+        lat: 41.0268,
+        lng: 29.0156,
+        confirmations: 6,
+        resolved: false,
+        createdAt: now - 22 * 60 * 1000
+      },
+      {
+        id: 'demo-6',
+        type: 'weather',
+        severity: 'medium',
+        description: 'Alt geçit çıkışında su birikintisi oluştu, sağ şeritte kayma riski var.',
+        road: 'E-5 Mecidiyeköy',
+        reporter: 'Can B.',
+        lat: 41.0668,
+        lng: 28.9953,
+        confirmations: 4,
+        resolved: false,
+        createdAt: now - 65 * 60 * 1000
+      }
+    ];
+  }
+
+  function loadIncidents() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {
+      // ignore storage errors
+    }
+    const seeded = generateDemoIncidents();
+    saveIncidents(seeded, false);
+    return seeded;
+  }
+
+  function saveIncidents(nextList, broadcast = true) {
+    incidents = nextList;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(incidents));
+    } catch (_) {
+      // ignore quota errors
+    }
+    if (broadcast && syncChannel) {
+      syncChannel.postMessage({ type: 'SYNC_INCIDENTS', timestamp: Date.now() });
+    }
+  }
+
+  // AI-like lightweight local classifier (ready to swap with an LLM endpoint in v2)
+  function analyzeDescription(text) {
+    const lower = text.toLowerCase();
+    if (lower.trim().length < 5) return null;
+
+    let bestType = null;
+    let bestScore = 0;
+
+    for (const cat of Object.values(CATEGORIES)) {
+      let score = 0;
+      for (const kw of cat.keywords) {
+        if (lower.includes(kw)) score += 1;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestType = cat.id;
+      }
+    }
+
+    let suggestedSeverity = null;
+    if (CRITICAL_WORDS.some((w) => lower.includes(w))) {
+      suggestedSeverity = 'high';
+    } else if (LOW_WORDS.some((w) => lower.includes(w))) {
+      suggestedSeverity = 'low';
+    }
+
+    if (!bestType && !suggestedSeverity) return null;
+    return { type: bestType, severity: suggestedSeverity };
+  }
+
+  // Render Filter Chips & Modal Selectors
+  function renderCategoryChips() {
+    const activeCount = incidents.filter((i) => !i.resolved).length;
+    let html = `<button class="chip ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">Tümü (${activeCount})</button>`;
+    for (const cat of Object.values(CATEGORIES)) {
+      const count = incidents.filter((i) => !i.resolved && i.type === cat.id).length;
+      html += `<button class="chip ${activeCategory === cat.id ? 'active' : ''}" data-cat="${cat.id}">${cat.icon} ${cat.label} (${count})</button>`;
+    }
+    categoryChips.innerHTML = html;
+
+    categoryChips.querySelectorAll('.chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeCategory = btn.dataset.cat;
+        renderAll();
+      });
+    });
+  }
+
+  function renderTypeSelector() {
+    typeSelector.innerHTML = Object.values(CATEGORIES)
+      .map(
+        (cat) => `
+        <button type="button" class="type-option ${selectedType === cat.id ? 'active' : ''}" data-type="${cat.id}">
+          <span>${cat.icon}</span>
+          <span>${cat.label}</span>
+        </button>`
+      )
+      .join('');
+
+    typeSelector.querySelectorAll('.type-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedType = btn.dataset.type;
+        renderTypeSelector();
+      });
+    });
+  }
+
+  function updateSeverityButtons() {
+    severitySelector.querySelectorAll('.sev-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.severity === selectedSeverity);
+    });
+  }
+
+  // Build Marker & Popup
+  function createPinIcon(incident) {
+    const cat = CATEGORIES[incident.type] || CATEGORIES.hazard;
+    const isCritical = incident.severity === 'high';
+    return L.divIcon({
+      className: '',
+      html: `<div class="pin-marker ${isCritical ? 'critical' : ''}" style="background:${cat.color}; color:${cat.color};"><span>${cat.icon}</span></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+      popupAnchor: [0, -18]
+    });
+  }
+
+  function buildPopupHtml(inc) {
+    const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
+    const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
+    return `
+      <div class="popup-box">
+        <div class="popup-head">
+          <span class="popup-title">${cat.icon} ${escapeHtml(cat.label)}</span>
+          <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
+        </div>
+        <p class="popup-desc">${escapeHtml(inc.description)}</p>
+        <div class="popup-meta">
+          📍 ${escapeHtml(inc.road || 'Belirtilmedi')}<br/>
+          👤 ${escapeHtml(inc.reporter || 'Anonim')} • ${timeAgo(inc.createdAt)}
+        </div>
+        <div class="popup-actions">
+          <button class="popup-btn" data-action="confirm" data-id="${escapeHtml(inc.id)}">
+            👍 Hala var (${inc.confirmations})
+          </button>
+          <button class="popup-btn resolve" data-action="resolve" data-id="${escapeHtml(inc.id)}">
+            ✓ Çözüldü
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function getFilteredIncidents() {
+    const list = incidents.filter(
+      (i) => !i.resolved && (activeCategory === 'all' || i.type === activeCategory)
+    );
+
+    if (sortMode === 'severity') {
+      list.sort((a, b) => {
+        const diff = (SEVERITY_META[b.severity]?.rank || 0) - (SEVERITY_META[a.severity]?.rank || 0);
+        return diff !== 0 ? diff : b.createdAt - a.createdAt;
+      });
+    } else if (sortMode === 'votes') {
+      list.sort((a, b) => b.confirmations - a.confirmations || b.createdAt - a.createdAt);
+    } else {
+      list.sort((a, b) => b.createdAt - a.createdAt);
+    }
+    return list;
+  }
+
+  function renderMarkers(filtered) {
+    const visibleIds = new Set(filtered.map((i) => i.id));
+
+    for (const [id, marker] of markersById.entries()) {
+      if (!visibleIds.has(id)) {
+        map.removeLayer(marker);
+        markersById.delete(id);
+      }
+    }
+
+    for (const inc of filtered) {
+      if (markersById.has(inc.id)) {
+        const marker = markersById.get(inc.id);
+        marker.setIcon(createPinIcon(inc));
+        marker.setPopupContent(buildPopupHtml(inc));
+      } else {
+        const marker = L.marker([inc.lat, inc.lng], { icon: createPinIcon(inc) }).addTo(map);
+        marker.bindPopup(buildPopupHtml(inc));
+        markersById.set(inc.id, marker);
+      }
+    }
+  }
+
+  function renderFeed(filtered) {
+    if (filtered.length === 0) {
+      incidentFeed.innerHTML = `<div class="empty-state">Bu filtrede aktif olay yok.<br/>Yeni bir olay bildirmek için haritayı kullan.</div>`;
+      return;
+    }
+
+    incidentFeed.innerHTML = filtered
+      .map((inc) => {
+        const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
+        const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
+        return `
+          <article class="incident-card" data-id="${escapeHtml(inc.id)}">
+            <div class="incident-card-top">
+              <span class="type-pill" style="background:${cat.softBg}; color:${cat.color};">
+                ${cat.icon} ${escapeHtml(cat.label)}
+              </span>
+              <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
+            </div>
+            <p class="incident-desc">${escapeHtml(inc.description)}</p>
+            <div class="incident-meta">
+              <span>📍 ${escapeHtml(inc.road || 'Konum pini')}</span>
+              <span>👍 ${inc.confirmations} • ${timeAgo(inc.createdAt)}</span>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    incidentFeed.querySelectorAll('.incident-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const inc = incidents.find((i) => i.id === card.dataset.id);
+        if (!inc) return;
+        sidebar.classList.remove('open');
+        map.flyTo([inc.lat, inc.lng], 15, { duration: 0.7 });
+        const marker = markersById.get(inc.id);
+        if (marker) {
+          setTimeout(() => marker.openPopup(), 350);
+        }
+      });
+    });
+  }
+
+  function renderStats() {
+    const active = incidents.filter((i) => !i.resolved);
+    statActive.textContent = String(active.length);
+    statCritical.textContent = String(active.filter((i) => i.severity === 'high').length);
+    statConfirmations.textContent = String(active.reduce((sum, i) => sum + (i.confirmations || 0), 0));
+  }
+
+  function renderAll() {
+    renderCategoryChips();
+    renderStats();
+    const filtered = getFilteredIncidents();
+    renderMarkers(filtered);
+    renderFeed(filtered);
+  }
+
+  // Pick Mode & Modal
+  function setPickMode(enabled) {
+    pickMode = enabled;
+    pickBanner.hidden = !enabled;
+    mapWrapper.classList.toggle('pick-mode', enabled);
+    if (enabled) sidebar.classList.remove('open');
+  }
+
+  function openReportModal(latlng) {
+    pendingLatLng = latlng;
+    modalCoords.textContent = `Koordinat: ${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+    incidentDesc.value = '';
+    roadName.value = '';
+    aiHint.hidden = true;
+    aiSuggestion = null;
+    selectedType = 'accident';
+    selectedSeverity = 'medium';
+    renderTypeSelector();
+    updateSeverityButtons();
+    reportModal.hidden = false;
+    setTimeout(() => incidentDesc.focus(), 60);
+
+    // Best-effort reverse geocode for road name
+    fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latlng.lat}&lon=${latlng.lng}&zoom=16&accept-language=tr`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || roadName.value.trim() !== '') return;
+        const addr = data.address || {};
+        const label = [addr.road || addr.neighbourhood || addr.suburb, addr.city_district || addr.town]
+          .filter(Boolean)
+          .join(' / ');
+        if (label) roadName.value = label;
+      })
+      .catch(() => {
+        // offline fallback: user can type road name manually
+      });
+  }
+
+  function closeReportModal() {
+    reportModal.hidden = true;
+    pendingLatLng = null;
+  }
+
+  // Events
+  map.on('click', (e) => {
+    if (!pickMode) return;
+    setPickMode(false);
+    openReportModal(e.latlng);
+  });
+
+  // Popup action delegation
+  map.on('popupopen', (e) => {
+    const popupEl = e.popup.getElement();
+    if (!popupEl) return;
+    popupEl.querySelectorAll('.popup-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const { action, id } = btn.dataset;
+        const target = incidents.find((i) => i.id === id);
+        if (!target) return;
+
+        if (action === 'confirm') {
+          target.confirmations = (target.confirmations || 0) + 1;
+          saveIncidents([...incidents]);
+          renderAll();
+          const marker = markersById.get(id);
+          if (marker) marker.openPopup();
+          showToast('Bildirim doğrulandı, teşekkürler!');
+        } else if (action === 'resolve') {
+          target.resolved = true;
+          saveIncidents([...incidents]);
+          renderAll();
+          map.closePopup();
+          showToast('Olay çözüldü olarak işaretlendi.');
+        }
+      });
+    });
+  });
+
+  startReportBtn.addEventListener('click', () => setPickMode(true));
+  cancelPickBtn.addEventListener('click', () => setPickMode(false));
+
+  closeModalBtn.addEventListener('click', closeReportModal);
+  cancelModalBtn.addEventListener('click', closeReportModal);
+  reportModal.addEventListener('click', (e) => {
+    if (e.target === reportModal) closeReportModal();
+  });
+
+  severitySelector.querySelectorAll('.sev-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedSeverity = btn.dataset.severity;
+      updateSeverityButtons();
+    });
+  });
+
+  incidentDesc.addEventListener('input', () => {
+    const result = analyzeDescription(incidentDesc.value);
+    if (!result) {
+      aiHint.hidden = true;
+      aiSuggestion = null;
+      return;
+    }
+    aiSuggestion = result;
+    const parts = [];
+    if (result.type && CATEGORIES[result.type]) {
+      parts.push(`Tür: ${CATEGORIES[result.type].icon} ${CATEGORIES[result.type].label}`);
+    }
+    if (result.severity && SEVERITY_META[result.severity]) {
+      parts.push(`Şiddet: ${SEVERITY_META[result.severity].label}`);
+    }
+    aiHintText.textContent = parts.join(' • ');
+    aiHint.hidden = parts.length === 0;
+  });
+
+  applyAiBtn.addEventListener('click', () => {
+    if (!aiSuggestion) return;
+    if (aiSuggestion.type) {
+      selectedType = aiSuggestion.type;
+      renderTypeSelector();
+    }
+    if (aiSuggestion.severity) {
+      selectedSeverity = aiSuggestion.severity;
+      updateSeverityButtons();
+    }
+    aiHint.hidden = true;
+    showToast('AI önerisi uygulandı.');
+  });
+
+  reportForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!pendingLatLng) return;
+
+    const newIncident = {
+      id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: selectedType,
+      severity: selectedSeverity,
+      description: incidentDesc.value.trim(),
+      road: roadName.value.trim() || 'Seçilen Konum',
+      reporter: reporterName.value.trim() || 'Anonim',
+      lat: pendingLatLng.lat,
+      lng: pendingLatLng.lng,
+      confirmations: 1,
+      resolved: false,
+      createdAt: Date.now()
+    };
+
+    saveIncidents([newIncident, ...incidents]);
+    activeCategory = 'all';
+    closeReportModal();
+    renderAll();
+
+    map.flyTo([newIncident.lat, newIncident.lng], Math.max(map.getZoom(), 14), { duration: 0.6 });
+    const marker = markersById.get(newIncident.id);
+    if (marker) setTimeout(() => marker.openPopup(), 300);
+
+    showToast('Olay haritada yayınlandı! Diğer sekmelerde anlık görünür.');
+  });
+
+  sortSelect.addEventListener('change', () => {
+    sortMode = sortSelect.value;
+    renderAll();
+  });
+
+  resetDemoBtn.addEventListener('click', () => {
+    saveIncidents(generateDemoIncidents());
+    activeCategory = 'all';
+    renderAll();
+    map.setView([41.0369, 28.9990], 12);
+    showToast('Demo verileri yenilendi.');
+  });
+
+  // Geolocation
+  locateBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      showToast('Tarayıcın konum servisini desteklemiyor.');
+      return;
+    }
+    showToast('Konumun alınıyor...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (userMarker) map.removeLayer(userMarker);
+        userMarker = L.circleMarker([latitude, longitude], {
+          radius: 8,
+          fillColor: '#2563eb',
+          color: '#ffffff',
+          weight: 3,
+          opacity: 1,
+          fillOpacity: 1
+        })
+          .addTo(map)
+          .bindPopup('Şu an buradasın');
+        map.flyTo([latitude, longitude], 15, { duration: 0.8 });
+      },
+      () => showToast('Konum izni alınamadı.')
+    );
+  });
+
+  // Search with Nominatim (debounced)
+  let searchTimer = null;
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim();
+    clearSearchBtn.hidden = q.length === 0;
+    clearTimeout(searchTimer);
+
+    if (q.length < 3) {
+      searchResults.hidden = true;
+      searchResults.innerHTML = '';
+      return;
+    }
+
+    searchTimer = setTimeout(() => {
+      fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=tr&countrycodes=tr&q=${encodeURIComponent(q)}`
+      )
+        .then((res) => (res.ok ? res.json() : []))
+        .then((items) => {
+          if (!items || items.length === 0) {
+            searchResults.innerHTML = '<li>Sonuç bulunamadı</li>';
+            searchResults.hidden = false;
+            return;
+          }
+          searchResults.innerHTML = items
+            .map(
+              (item) =>
+                `<li data-lat="${escapeHtml(item.lat)}" data-lon="${escapeHtml(item.lon)}">${escapeHtml(item.display_name)}</li>`
+            )
+            .join('');
+          searchResults.hidden = false;
+
+          searchResults.querySelectorAll('li[data-lat]').forEach((li) => {
+            li.addEventListener('click', () => {
+              const lat = parseFloat(li.dataset.lat);
+              const lon = parseFloat(li.dataset.lon);
+              map.flyTo([lat, lon], 15, { duration: 0.7 });
+              searchResults.hidden = true;
+              searchInput.value = li.textContent.split(',')[0];
+              sidebar.classList.remove('open');
+            });
+          });
+        })
+        .catch(() => {
+          searchResults.hidden = true;
+        });
+    }, 350);
+  });
+
+  clearSearchBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    clearSearchBtn.hidden = true;
+    searchResults.hidden = true;
+    searchResults.innerHTML = '';
+  });
+
+  // Mobile sidebar toggles
+  openSidebarBtn.addEventListener('click', () => sidebar.classList.add('open'));
+  closeSidebarBtn.addEventListener('click', () => sidebar.classList.remove('open'));
+
+  // Cross-tab Real-Time Sync
+  if (syncChannel) {
+    syncChannel.addEventListener('message', (event) => {
+      if (event.data?.type === 'SYNC_INCIDENTS') {
+        incidents = loadIncidents();
+        renderAll();
+        showToast('Harita başka bir kullanıcı tarafından güncellendi.');
+      }
+    });
+  }
+
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) {
+      incidents = loadIncidents();
+      renderAll();
+    }
+  });
+
+  // Initial Load
+  incidents = loadIncidents();
+  renderAll();
+})();
