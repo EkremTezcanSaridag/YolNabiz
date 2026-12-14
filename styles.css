@@ -21,6 +21,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;
@@ -570,15 +574,21 @@ body {
 /* Custom Map Markers */
 .pin-marker {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 16px;
+  background: var(--pin-color, #2563eb);
   color: #fff;
   border: 3px solid #fff;
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.35);
+}
+
+.pin-marker svg {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .pin-marker.critical::after {
@@ -586,9 +596,35 @@ body {
   position: absolute;
   inset: -6px;
   border-radius: 50%;
-  border: 2px solid currentColor;
+  border: 2px solid var(--pin-color, #ef4444);
   opacity: 0.75;
   animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.cat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cat-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.type-option .cat-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.popup-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 0.92rem;
 }
 
 /* Leaflet Popup Styling */

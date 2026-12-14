@@ -4,11 +4,24 @@
   const STORAGE_KEY = 'yolnabiz_incidents_v1';
   const CHANNEL_NAME = 'yolnabiz_live_sync';
 
+  const ICONS = {
+    accident: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 2.2 6.5L21 9l-5 4 1.8 6.5L12 16l-5.8 3.5L8 13 3 9l6.8-.5Z"/></svg>',
+    traffic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5Z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>',
+    roadwork: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3h4l4 16H6L10 3Z"/><path d="M8.7 9h6.6M7.4 14h9.2M4 19h16"/></svg>',
+    hazard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v5M12 17h.01"/></svg>',
+    police: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-3Z"/><path d="m9.5 12 1.8 1.8 3.5-3.8"/></svg>',
+    weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 16a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 7.2 7.2 4 4 0 0 0 6.5 15"/><path d="m10 17-1 3M14 17l-1 3M18 17l-1 3"/></svg>'
+  };
+
+  function iconBadge(type) {
+    const svg = ICONS[type] || ICONS.hazard;
+    return `<span class="cat-icon" aria-hidden="true">${svg}</span>`;
+  }
+
   const CATEGORIES = {
     accident: {
       id: 'accident',
       label: 'Kaza',
-      icon: '🚨',
       color: '#ef4444',
       softBg: '#fef2f2',
       keywords: ['kaza', 'çarp', 'carp', 'zincirleme', 'yaralı', 'yarali', 'takla', 'ambulans', 'maddi hasar']
@@ -16,7 +29,6 @@
     traffic: {
       id: 'traffic',
       label: 'Yoğunluk',
-      icon: '🚗',
       color: '#f59e0b',
       softBg: '#fffbeb',
       keywords: ['trafik', 'yoğun', 'yogun', 'kilit', 'dur kalk', 'kuyruk', 'sıkışık', 'sikisik', 'yavaş']
@@ -24,7 +36,6 @@
     roadwork: {
       id: 'roadwork',
       label: 'Yol Çalışması',
-      icon: '🚧',
       color: '#ea580c',
       softBg: '#fff7ed',
       keywords: ['çalışma', 'calisma', 'asfalt', 'kazı', 'kazi', 'kapalı şerit', 'tadilat', 'bariyer', 'inşaat']
@@ -32,7 +43,6 @@
     hazard: {
       id: 'hazard',
       label: 'Tehlike / Engel',
-      icon: '⚠️',
       color: '#8b5cf6',
       softBg: '#f5f3ff',
       keywords: ['çukur', 'cukur', 'taş', 'tas', 'engel', 'yağ', 'cam', 'arızalı', 'ariza', 'hayvan', 'tehlike', 'dökülmüş']
@@ -40,7 +50,6 @@
     police: {
       id: 'police',
       label: 'Polis / Kontrol',
-      icon: '👮',
       color: '#2563eb',
       softBg: '#eff6ff',
       keywords: ['polis', 'çevirme', 'cevirme', 'kontrol', 'radar', 'denetim', 'ekip']
@@ -48,7 +57,6 @@
     weather: {
       id: 'weather',
       label: 'Hava / Buz',
-      icon: '🌧️',
       color: '#0ea5e9',
       softBg: '#f0f9ff',
       keywords: ['buz', 'kar', 'sis', 'su birikintisi', 'sel', 'yağmur', 'yagmur', 'kaygan', 'fırtına']
@@ -307,7 +315,7 @@
     let html = `<button class="chip ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">Tümü (${activeCount})</button>`;
     for (const cat of Object.values(CATEGORIES)) {
       const count = incidents.filter((i) => !i.resolved && i.type === cat.id).length;
-      html += `<button class="chip ${activeCategory === cat.id ? 'active' : ''}" data-cat="${cat.id}">${cat.icon} ${cat.label} (${count})</button>`;
+      html += `<button class="chip ${activeCategory === cat.id ? 'active' : ''}" data-cat="${cat.id}">${iconBadge(cat.id)} ${cat.label} (${count})</button>`;
     }
     categoryChips.innerHTML = html;
 
@@ -324,7 +332,7 @@
       .map(
         (cat) => `
         <button type="button" class="type-option ${selectedType === cat.id ? 'active' : ''}" data-type="${cat.id}">
-          <span>${cat.icon}</span>
+          ${iconBadge(cat.id)}
           <span>${cat.label}</span>
         </button>`
       )
@@ -348,11 +356,12 @@
   function createPinIcon(incident) {
     const cat = CATEGORIES[incident.type] || CATEGORIES.hazard;
     const isCritical = incident.severity === 'high';
+    const svg = ICONS[cat.id] || ICONS.hazard;
     return L.divIcon({
       className: '',
-      html: `<div class="pin-marker ${isCritical ? 'critical' : ''}" style="background:${cat.color}; color:${cat.color};"><span>${cat.icon}</span></div>`,
-      iconSize: [34, 34],
-      iconAnchor: [17, 17],
+      html: `<div class="pin-marker ${isCritical ? 'critical' : ''}" style="--pin-color:${cat.color};">${svg}</div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
       popupAnchor: [0, -18]
     });
   }
@@ -382,7 +391,7 @@
     wrapper.className = 'popup-box';
     wrapper.innerHTML = `
       <div class="popup-head">
-        <span class="popup-title">${cat.icon} ${escapeHtml(cat.label)}</span>
+        <span class="popup-title" style="color:${cat.color};">${iconBadge(cat.id)} ${escapeHtml(cat.label)}</span>
         <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
       </div>
       <p class="popup-desc">${escapeHtml(inc.description)}</p>
@@ -401,7 +410,10 @@
     `;
 
     wrapper.querySelectorAll('.popup-btn').forEach((btn) => {
-      btn.addEventListener('click', () => handlePopupAction(btn.dataset.action, inc.id));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlePopupAction(btn.dataset.action, inc.id);
+      });
     });
     return wrapper;
   }
@@ -435,12 +447,25 @@
     }
 
     for (const inc of filtered) {
+      const iconKey = `${inc.type}-${inc.severity}`;
       if (markersById.has(inc.id)) {
         const marker = markersById.get(inc.id);
-        marker.setIcon(createPinIcon(inc));
-        marker.setPopupContent(buildPopupElement(inc));
+        if (marker._iconKey !== iconKey) {
+          marker.setIcon(createPinIcon(inc));
+          marker._iconKey = iconKey;
+        }
+        if (marker.isPopupOpen()) {
+          const popupEl = marker.getPopup()?.getElement();
+          const confirmBtn = popupEl?.querySelector('[data-action="confirm"]');
+          if (confirmBtn) {
+            confirmBtn.textContent = `👍 Hala var (${inc.confirmations})`;
+          }
+        } else {
+          marker.setPopupContent(buildPopupElement(inc));
+        }
       } else {
         const marker = L.marker([inc.lat, inc.lng], { icon: createPinIcon(inc) }).addTo(map);
+        marker._iconKey = iconKey;
         marker.bindPopup(buildPopupElement(inc));
         markersById.set(inc.id, marker);
       }
@@ -461,7 +486,7 @@
           <article class="incident-card" data-id="${escapeHtml(inc.id)}">
             <div class="incident-card-top">
               <span class="type-pill" style="background:${cat.softBg}; color:${cat.color};">
-                ${cat.icon} ${escapeHtml(cat.label)}
+                ${iconBadge(cat.id)} ${escapeHtml(cat.label)}
               </span>
               <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
             </div>
@@ -582,7 +607,7 @@
     aiSuggestion = result;
     const parts = [];
     if (result.type && CATEGORIES[result.type]) {
-      parts.push(`Tür: ${CATEGORIES[result.type].icon} ${CATEGORIES[result.type].label}`);
+      parts.push(`Tür: ${CATEGORIES[result.type].label}`);
     }
     if (result.severity && SEVERITY_META[result.severity]) {
       parts.push(`Şiddet: ${SEVERITY_META[result.severity].label}`);
@@ -735,6 +760,12 @@
   openSidebarBtn.addEventListener('click', () => sidebar.classList.add('open'));
   closeSidebarBtn.addEventListener('click', () => sidebar.classList.remove('open'));
 
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!reportModal.hidden) closeReportModal();
+    else if (pickMode) setPickMode(false);
+  });
+
   // Cross-tab Real-Time Sync
   if (syncChannel) {
     syncChannel.addEventListener('message', (event) => {
@@ -755,5 +786,6 @@
 
   // Initial Load
   incidents = loadIncidents();
+  renderTypeSelector();
   renderAll();
 })();
