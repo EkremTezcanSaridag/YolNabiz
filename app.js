@@ -102,6 +102,10 @@
   let selectedSeverity = 'medium';
   let aiSuggestion = null;
   let userMarker = null;
+  let clusteringEnabled = true;
+  let heatmapEnabled = false;
+  let markersLayer = null;
+  let heatLayer = null;
 
   const markersById = new Map();
   const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
@@ -143,6 +147,8 @@
   const roadName = document.getElementById('roadName');
   const themeToggleBtn = document.getElementById('themeToggleBtn');
   const mapLayerSelect = document.getElementById('mapLayerSelect');
+  const clusterToggleBtn = document.getElementById('clusterToggleBtn');
+  const heatmapToggleBtn = document.getElementById('heatmapToggleBtn');
 
   // Map Init (Istanbul)
   const map = L.map('map', {
@@ -188,6 +194,36 @@
   const initialPrefs = loadPrefs();
   applyTheme(initialPrefs.theme || 'light');
   applyMapLayer(initialPrefs.mapLayer || (initialPrefs.theme === 'dark' ? 'dark' : 'standard'));
+
+  function createMarkersLayer() {
+    if (clusteringEnabled && typeof L.markerClusterGroup === 'function') {
+      return L.markerClusterGroup({
+        maxClusterRadius: 46,
+        disableClusteringAtZoom: 15,
+        showCoverageOnHover: false,
+        iconCreateFunction: (cluster) => {
+          const children = cluster.getAllChildMarkers();
+          const hasCritical = children.some((m) => m._severity === 'high');
+          return L.divIcon({
+            html: `<div class="yn-cluster-badge ${hasCritical ? 'has-critical' : ''}">${cluster.getChildCount()}</div>`,
+            className: 'yn-cluster-icon',
+            iconSize: [40, 40]
+          });
+        }
+      });
+    }
+    return L.layerGroup();
+  }
+
+  function rebuildMarkersLayer() {
+    if (markersLayer) {
+      map.removeLayer(markersLayer);
+    }
+    markersById.clear();
+    markersLayer = createMarkersLayer().addTo(map);
+  }
+
+  rebuildMarkersLayer();
 
   // Helpers
   function escapeHtml(str) {
@@ -494,7 +530,7 @@
 
     for (const [id, marker] of markersById.entries()) {
       if (!visibleIds.has(id)) {
-        map.removeLayer(marker);
+        markersLayer.removeLayer(marker);
         markersById.delete(id);
       }
     }
@@ -503,9 +539,13 @@
       const iconKey = `${inc.type}-${inc.severity}`;
       if (markersById.has(inc.id)) {
         const marker = markersById.get(inc.id);
+        marker._severity = inc.severity;
         if (marker._iconKey !== iconKey) {
           marker.setIcon(createPinIcon(inc));
           marker._iconKey = iconKey;
+          if (typeof markersLayer.refreshClusters === 'function') {
+            markersLayer.refreshClusters(marker);
+          }
         }
         if (marker.isPopupOpen()) {
           const popupEl = marker.getPopup()?.getElement();
@@ -517,11 +557,51 @@
           marker.setPopupContent(buildPopupElement(inc));
         }
       } else {
-        const marker = L.marker([inc.lat, inc.lng], { icon: createPinIcon(inc) }).addTo(map);
+        const marker = L.marker([inc.lat, inc.lng], { icon: createPinIcon(inc) });
         marker._iconKey = iconKey;
+        marker._severity = inc.severity;
         marker.bindPopup(buildPopupElement(inc));
+        markersLayer.addLayer(marker);
         markersById.set(inc.id, marker);
       }
+    }
+  }
+
+  function renderHeatmap(filtered) {
+    if (heatLayer) {
+      map.removeLayer(heatLayer);
+      heatLayer = null;
+    }
+    if (!heatmapEnabled || typeof L.heatLayer !== 'function' || filtered.length === 0) return;
+
+    const points = filtered.map((inc) => {
+      const base = inc.severity === 'high' ? 0.95 : inc.severity === 'medium' ? 0.65 : 0.35;
+      const boost = Math.min(0.25, (inc.confirmations || 1) * 0.02);
+      return [inc.lat, inc.lng, Math.min(1, base + boost)];
+    });
+
+    heatLayer = L.heatLayer(points, {
+      radius: 34,
+      blur: 24,
+      maxZoom: 15,
+      gradient: { 0.25: '#38bdf8', 0.55: '#f59e0b', 0.85: '#ef4444' }
+    }).addTo(map);
+  }
+
+  function focusIncidentMarker(inc, minZoom = 15) {
+    const marker = markersById.get(inc.id);
+    if (!marker) {
+      map.flyTo([inc.lat, inc.lng], minZoom, { duration: 0.6 });
+      return;
+    }
+    if (typeof markersLayer.zoomToShowLayer === 'function') {
+      markersLayer.zoomToShowLayer(marker, () => {
+        map.panTo([inc.lat, inc.lng]);
+        marker.openPopup();
+      });
+    } else {
+      map.flyTo([inc.lat, inc.lng], Math.max(map.getZoom(), minZoom), { duration: 0.6 });
+      setTimeout(() => marker.openPopup(), 320);
     }
   }
 
@@ -558,11 +638,7 @@
         const inc = incidents.find((i) => i.id === card.dataset.id);
         if (!inc) return;
         sidebar.classList.remove('open');
-        map.flyTo([inc.lat, inc.lng], 15, { duration: 0.7 });
-        const marker = markersById.get(inc.id);
-        if (marker) {
-          setTimeout(() => marker.openPopup(), 350);
-        }
+        focusIncidentMarker(inc, 15);
       });
     });
   }
@@ -579,6 +655,7 @@
     renderStats();
     const filtered = getFilteredIncidents();
     renderMarkers(filtered);
+    renderHeatmap(filtered);
     renderFeed(filtered);
   }
 
@@ -706,10 +783,7 @@
     closeReportModal();
     renderAll();
 
-    map.flyTo([newIncident.lat, newIncident.lng], Math.max(map.getZoom(), 14), { duration: 0.6 });
-    const marker = markersById.get(newIncident.id);
-    if (marker) setTimeout(() => marker.openPopup(), 300);
-
+    focusIncidentMarker(newIncident, 14);
     showToast('Olay haritada yayınlandı! Diğer sekmelerde anlık görünür.');
   });
 
@@ -828,6 +902,25 @@
       const layer = mapLayerSelect.value;
       applyMapLayer(layer);
       savePrefs({ mapLayer: layer });
+    });
+  }
+
+  if (clusterToggleBtn) {
+    clusterToggleBtn.addEventListener('click', () => {
+      clusteringEnabled = !clusteringEnabled;
+      clusterToggleBtn.classList.toggle('active', clusteringEnabled);
+      rebuildMarkersLayer();
+      renderAll();
+      showToast(clusteringEnabled ? 'Pin kümeleme açıldı.' : 'Pin kümeleme kapatıldı.');
+    });
+  }
+
+  if (heatmapToggleBtn) {
+    heatmapToggleBtn.addEventListener('click', () => {
+      heatmapEnabled = !heatmapEnabled;
+      heatmapToggleBtn.classList.toggle('active', heatmapEnabled);
+      renderHeatmap(getFilteredIncidents());
+      showToast(heatmapEnabled ? 'Isı haritası katmanı açıldı.' : 'Isı haritası kapatıldı.');
     });
   }
 

@@ -12,6 +12,19 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
+  <!-- Leaflet MarkerCluster CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"
+    integrity="sha256-YU3qCpj/P06tdPBJGPax0bm6Q1wltfwjsho5TR4+TYc="
+    crossorigin=""
+  />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"
+    integrity="sha256-YSWCMtmNZNwqex4CEw1nQhvFub2lmU7vcCKP+XVwwXA="
+    crossorigin=""
+  />
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -131,6 +144,12 @@
 
       <!-- Map Controls Toolbar -->
       <div class="map-toolbar" role="toolbar" aria-label="Harita araçları">
+        <button type="button" class="toolbar-btn active" id="clusterToggleBtn" title="Yakın pinleri kümele">
+          Kümeleme
+        </button>
+        <button type="button" class="toolbar-btn" id="heatmapToggleBtn" title="Olay yoğunluğu ısı haritası">
+          Isı Haritası
+        </button>
         <select id="mapLayerSelect" class="toolbar-select" aria-label="Harita katmanı">
           <option value="standard">Harita: Standart</option>
           <option value="voyager">Harita: Modern</option>
@@ -222,6 +241,17 @@
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <!-- Leaflet Plugins (MarkerCluster + Heat) -->
+  <script
+    src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"
+    integrity="sha256-Hk4dIpcqOSb0hZjgyvFOP+cEmDXUKKNE/tT542ZbNQg="
+    crossorigin=""
+  ></script>
+  <script
+    src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"
+    integrity="sha256-65UqrlgGoRAnKfKRuriH3eeDrOhZgZo1SCenduc+SGo="
     crossorigin=""
   ></script>
   <script src="app.js"></script>
