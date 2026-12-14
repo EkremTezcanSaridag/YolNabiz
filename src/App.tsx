@@ -97,12 +97,12 @@ export function App() {
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
 
   const [routeOrigin, setRouteOrigin] = useState<RouteEndpoint>({
-    label: 'Eminönü / Fatih',
-    coord: { lat: 41.0176, lng: 28.9704 }
+    label: 'Taksim / Elmadağ',
+    coord: { lat: 41.0415, lng: 28.9865 }
   });
   const [routeDest, setRouteDest] = useState<RouteEndpoint>({
-    label: 'Beşiktaş Meydan',
-    coord: { lat: 41.0422, lng: 29.0067 }
+    label: '🛡️ Yenikapı Ana Lojistik & Tahliye Alanı',
+    coord: { lat: 41.0034, lng: 28.9532 }
   });
   const [evaluatedRoutes, setEvaluatedRoutes] = useState<EvaluatedRoute[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);

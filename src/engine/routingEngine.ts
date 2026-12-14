@@ -259,14 +259,15 @@ export async function fetchSafeRoutes(
     // Check if the primary OSRM routes all hit a hazard; if so, actively compute a safe detour via waypoint!
     const prelimScored = rawRoutes.map((r) => scoreRouteAgainstHazards(r, incidents));
     const bestPrelim = prelimScored[0];
-    if (bestPrelim && bestPrelim.hits.length > 0 && rawRoutes.length < 3) {
+    if (bestPrelim && bestPrelim.hits.length > 0 && rawRoutes.length < 4) {
       const worstIncident = incidents.find((i) => i.id === bestPrelim.hits[0].incidentId);
       if (worstIncident) {
+        const baseOffset = Math.max(1100, worstIncident.hazardRadiusM * 3.5);
         const [wpA, wpB] = buildDetourWaypoints(
           start,
           end,
           { lat: worstIncident.lat, lng: worstIncident.lng },
-          Math.max(650, worstIncident.hazardRadiusM * 2.2)
+          baseOffset
         );
         const [detourA, detourB] = await Promise.all([
           queryOsrm([start, wpA, end], false, signal),

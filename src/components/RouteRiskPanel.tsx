@@ -10,11 +10,11 @@ export interface RouteEndpoint {
 }
 
 const ORIGIN_PRESETS: RouteEndpoint[] = [
-  { label: 'Mecidiyeköy / Şişli Merkez', coord: { lat: 41.0662, lng: 28.9922 } },
+  { label: 'Taksim / Elmadağ', coord: { lat: 41.0415, lng: 28.9865 } },
+  { label: 'Levent Metro', coord: { lat: 41.0782, lng: 29.0114 } },
   { label: 'Eminönü / Fatih', coord: { lat: 41.0176, lng: 28.9704 } },
   { label: 'Kadıköy İskele', coord: { lat: 40.9904, lng: 29.0235 } },
-  { label: 'Beşiktaş Meydan', coord: { lat: 41.0422, lng: 29.0067 } },
-  { label: 'Levent Metro', coord: { lat: 41.0782, lng: 29.0114 } }
+  { label: 'Beşiktaş Meydan', coord: { lat: 41.0422, lng: 29.0067 } }
 ];
 
 interface RouteRiskPanelProps {

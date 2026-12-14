@@ -13,16 +13,16 @@ import type { RouteEndpoint } from './RouteRiskPanel';
 
 const TILE_LAYERS = {
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attr: '&copy; OpenStreetMap &copy; CARTO'
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attr: '&copy; OpenStreetMap katkıda bulunanları'
   },
   voyager: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attr: '&copy; OpenStreetMap &copy; CARTO'
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attr: '&copy; OpenStreetMap katkıda bulunanları'
   },
   standard: {
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attr: '&copy; OpenStreetMap'
+    attr: '&copy; OpenStreetMap katkıda bulunanları'
   }
 };
 
@@ -312,7 +312,11 @@ export function CrisisMap({
           : '';
 
   return (
-    <div className={`crisis-map-wrap ${pickMode !== 'none' ? 'pick-active' : ''}`}>
+    <div
+      className={`crisis-map-wrap ${pickMode !== 'none' ? 'pick-active' : ''} ${
+        mapLayer === 'dark' ? 'dark-tiles' : mapLayer === 'voyager' ? 'muted-tiles' : ''
+      }`}
+    >
       <div ref={containerRef} className="leaflet-canvas" />
 
       {/* Map Layer Toolbar */}
