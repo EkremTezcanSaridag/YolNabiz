@@ -2,6 +2,10 @@
 
 AI Destekli Yazılım Geliştirme dersi için geliştirilen, kullanıcıların harita üzerinde anlık olarak kaza, yoğun trafik, yol çalışması, tehlike/engel, polis kontrolü ve hava/buzlanma gibi olayları bildirip doğrulayabildiği dinamik web uygulaması.
 
+**Canlı Demo (GitHub Pages):** `https://ekremtezcansaridag.github.io/YolNabiz/`
+
+> **Not (v1.0):** Bu sürümde veriler tarayıcı `localStorage` üzerinde tutulur ve aynı tarayıcıdaki farklı sekmeler arasında `BroadcastChannel` ile anlık senkronize olur. Farklı cihazlar arası ortak akış v2'de Supabase Realtime ile eklenecektir.
+
 ## v1.0 Özellikleri
 
 - **İnteraktif Harita (Leaflet + OpenStreetMap):** API anahtarı gerektirmeden çalışır.

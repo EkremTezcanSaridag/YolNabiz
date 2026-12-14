@@ -357,30 +357,53 @@
     });
   }
 
-  function buildPopupHtml(inc) {
+  function handlePopupAction(action, id) {
+    const target = incidents.find((i) => i.id === id);
+    if (!target) return;
+
+    if (action === 'confirm') {
+      target.confirmations = (target.confirmations || 0) + 1;
+      saveIncidents([...incidents]);
+      renderAll();
+      showToast('Bildirim doğrulandı, teşekkürler!');
+    } else if (action === 'resolve') {
+      target.resolved = true;
+      saveIncidents([...incidents]);
+      renderAll();
+      map.closePopup();
+      showToast('Olay çözüldü olarak işaretlendi.');
+    }
+  }
+
+  function buildPopupElement(inc) {
     const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
     const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
-    return `
-      <div class="popup-box">
-        <div class="popup-head">
-          <span class="popup-title">${cat.icon} ${escapeHtml(cat.label)}</span>
-          <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
-        </div>
-        <p class="popup-desc">${escapeHtml(inc.description)}</p>
-        <div class="popup-meta">
-          📍 ${escapeHtml(inc.road || 'Belirtilmedi')}<br/>
-          👤 ${escapeHtml(inc.reporter || 'Anonim')} • ${timeAgo(inc.createdAt)}
-        </div>
-        <div class="popup-actions">
-          <button class="popup-btn" data-action="confirm" data-id="${escapeHtml(inc.id)}">
-            👍 Hala var (${inc.confirmations})
-          </button>
-          <button class="popup-btn resolve" data-action="resolve" data-id="${escapeHtml(inc.id)}">
-            ✓ Çözüldü
-          </button>
-        </div>
+    const wrapper = document.createElement('div');
+    wrapper.className = 'popup-box';
+    wrapper.innerHTML = `
+      <div class="popup-head">
+        <span class="popup-title">${cat.icon} ${escapeHtml(cat.label)}</span>
+        <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
+      </div>
+      <p class="popup-desc">${escapeHtml(inc.description)}</p>
+      <div class="popup-meta">
+        📍 ${escapeHtml(inc.road || 'Belirtilmedi')}<br/>
+        👤 ${escapeHtml(inc.reporter || 'Anonim')} • ${timeAgo(inc.createdAt)}
+      </div>
+      <div class="popup-actions">
+        <button type="button" class="popup-btn" data-action="confirm">
+          👍 Hala var (${inc.confirmations})
+        </button>
+        <button type="button" class="popup-btn resolve" data-action="resolve">
+          ✓ Çözüldü
+        </button>
       </div>
     `;
+
+    wrapper.querySelectorAll('.popup-btn').forEach((btn) => {
+      btn.addEventListener('click', () => handlePopupAction(btn.dataset.action, inc.id));
+    });
+    return wrapper;
   }
 
   function getFilteredIncidents() {
@@ -415,10 +438,10 @@
       if (markersById.has(inc.id)) {
         const marker = markersById.get(inc.id);
         marker.setIcon(createPinIcon(inc));
-        marker.setPopupContent(buildPopupHtml(inc));
+        marker.setPopupContent(buildPopupElement(inc));
       } else {
         const marker = L.marker([inc.lat, inc.lng], { icon: createPinIcon(inc) }).addTo(map);
-        marker.bindPopup(buildPopupHtml(inc));
+        marker.bindPopup(buildPopupElement(inc));
         markersById.set(inc.id, marker);
       }
     }
@@ -531,34 +554,6 @@
     if (!pickMode) return;
     setPickMode(false);
     openReportModal(e.latlng);
-  });
-
-  // Popup action delegation
-  map.on('popupopen', (e) => {
-    const popupEl = e.popup.getElement();
-    if (!popupEl) return;
-    popupEl.querySelectorAll('.popup-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const { action, id } = btn.dataset;
-        const target = incidents.find((i) => i.id === id);
-        if (!target) return;
-
-        if (action === 'confirm') {
-          target.confirmations = (target.confirmations || 0) + 1;
-          saveIncidents([...incidents]);
-          renderAll();
-          const marker = markersById.get(id);
-          if (marker) marker.openPopup();
-          showToast('Bildirim doğrulandı, teşekkürler!');
-        } else if (action === 'resolve') {
-          target.resolved = true;
-          saveIncidents([...incidents]);
-          renderAll();
-          map.closePopup();
-          showToast('Olay çözüldü olarak işaretlendi.');
-        }
-      });
-    });
   });
 
   startReportBtn.addEventListener('click', () => setPickMode(true));
