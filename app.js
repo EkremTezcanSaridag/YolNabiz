@@ -4,6 +4,8 @@
   const STORAGE_KEY = 'yolnabiz_incidents_v1';
   const CHANNEL_NAME = 'yolnabiz_live_sync';
   const PREFS_KEY = 'yolnabiz_prefs_v1';
+  const PROFILE_KEY = 'yolnabiz_profile_v1';
+  const WATCH_RADIUS_M = 3000;
   const DEFAULT_TTL_MS = 60 * 60 * 1000;
   const CRITICAL_TTL_MS = 90 * 60 * 1000;
   const CONFIRM_EXTEND_MS = 20 * 60 * 1000;
@@ -113,6 +115,10 @@
   let heatLayer = null;
   let activeDetailId = null;
   let nearbyDuplicateId = null;
+  let simTimer = null;
+  let simIndex = 0;
+  let watchZoneCircle = null;
+  let watchZoneCenter = null;
 
   const markersById = new Map();
   const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
@@ -180,6 +186,10 @@
   const aiBriefingText = document.getElementById('aiBriefingText');
   const refreshAiBriefBtn = document.getElementById('refreshAiBriefBtn');
   const voiceReportBtn = document.getElementById('voiceReportBtn');
+  const simToggleBtn = document.getElementById('simToggleBtn');
+  const watchZoneBtn = document.getElementById('watchZoneBtn');
+  const trustBadgeText = document.getElementById('trustBadgeText');
+  const trustContribText = document.getElementById('trustContribText');
 
   // Map Init (Istanbul)
   const map = L.map('map', {
@@ -276,16 +286,69 @@
     return `${Math.floor(diffHour / 24)} gün önce`;
   }
 
-  function showToast(message) {
+  function showToast(message, variant = 'default') {
     const el = document.createElement('div');
-    el.className = 'toast';
+    el.className = variant === 'critical' ? 'toast toast-critical' : 'toast';
     el.textContent = message;
     toastContainer.appendChild(el);
     setTimeout(() => {
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.25s ease';
       setTimeout(() => el.remove(), 260);
-    }, 3200);
+    }, 3400);
+  }
+
+  function loadProfile() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}');
+      return { points: p.points || 0, contributions: p.contributions || 0 };
+    } catch (_) {
+      return { points: 0, contributions: 0 };
+    }
+  }
+
+  function getTrustRank(points) {
+    if (points >= 120) return 'Şehir Muhafızı';
+    if (points >= 50) return 'Yol Rehberi';
+    if (points >= 15) return 'Aktif Sürücü';
+    return 'Gözlemci';
+  }
+
+  function renderTrustBar() {
+    if (!trustBadgeText || !trustContribText) return;
+    const profile = loadProfile();
+    trustBadgeText.textContent = `⭐ ${profile.points} Puan • ${getTrustRank(profile.points)}`;
+    trustContribText.textContent = `${profile.contributions} katkı`;
+  }
+
+  function awardPoints(points) {
+    const profile = loadProfile();
+    const next = {
+      points: profile.points + points,
+      contributions: profile.contributions + 1
+    };
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+    } catch (_) {
+      // ignore storage errors
+    }
+    renderTrustBar();
+  }
+
+  function checkWatchZoneAlert(inc) {
+    if (!watchZoneCenter || inc.severity !== 'high') return;
+    const dist = distanceMeters(watchZoneCenter.lat, watchZoneCenter.lng, inc.lat, inc.lng);
+    if (dist > WATCH_RADIUS_M) return;
+
+    const msg = `🚨 Takip bölgenizde (${Math.round(dist)}m) kritik olay: ${inc.road}`;
+    showToast(msg, 'critical');
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification('YolNabız Kritik Uyarı', { body: `${inc.road}: ${inc.description}` });
+      } catch (_) {
+        // ignore notification errors
+      }
+    }
   }
 
   function getBaseTtlMs(severity) {
@@ -677,8 +740,9 @@
     target.confirmations = (target.confirmations || 0) + 1;
     target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + CONFIRM_EXTEND_MS;
     saveIncidents([...incidents]);
+    awardPoints(5);
     renderAll();
-    showToast('Bildirim doğrulandı (+20 dk süre uzatıldı)!');
+    showToast('Bildirim doğrulandı (+5 puan, +20 dk süre)!');
   }
 
   function resolveIncident(id) {
@@ -686,10 +750,11 @@
     if (!target) return;
     target.resolved = true;
     saveIncidents([...incidents]);
+    awardPoints(10);
     if (activeDetailId === id) closeDetailModal();
     renderAll();
     map.closePopup();
-    showToast('Olay çözüldü olarak işaretlendi.');
+    showToast('Olay çözüldü işaretlendi (+10 puan).');
   }
 
   function handlePopupAction(action, id) {
@@ -1120,12 +1185,14 @@
     };
 
     saveIncidents([newIncident, ...incidents]);
+    awardPoints(15);
     activeCategory = 'all';
     closeReportModal();
     renderAll();
+    checkWatchZoneAlert(newIncident);
 
     focusIncidentMarker(newIncident, 14);
-    showToast('Olay haritada yayınlandı! Diğer sekmelerde anlık görünür.');
+    showToast('Olay yayınlandı (+15 puan)! Diğer sekmelerde anlık görünür.');
   });
 
   sortSelect.addEventListener('change', () => {
@@ -1303,8 +1370,9 @@
     target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + COMMENT_EXTEND_MS;
     detailCommentInput.value = '';
     saveIncidents([...incidents]);
+    awardPoints(5);
     renderAll();
-    showToast('Durum güncellemesi eklendi (+10 dk süre uzatıldı).');
+    showToast('Durum güncellemesi eklendi (+5 puan).');
   });
 
   if (refreshAiBriefBtn) {
@@ -1348,6 +1416,139 @@
     });
   }
 
+  const SIM_POOL = [
+    {
+      type: 'accident',
+      severity: 'high',
+      description: 'Haliç Köprüsü güney şeritte araç arızası ve zincirleme kaza, trafik durma noktasında.',
+      road: 'Haliç Köprüsü / E-5',
+      reporter: 'Simülasyon • Kaan E.',
+      lat: 41.0397,
+      lng: 28.9408
+    },
+    {
+      type: 'traffic',
+      severity: 'medium',
+      description: 'Levent Büyükdere Caddesi çıkışında yoğunluk artıyor, ortalama hız 12 km/s.',
+      road: 'Levent / Büyükdere Cad.',
+      reporter: 'Simülasyon • Zeynep M.',
+      lat: 41.0789,
+      lng: 29.0112
+    },
+    {
+      type: 'hazard',
+      severity: 'high',
+      description: 'TEM Kavacık bağlantısında yola dökülen yük nedeniyle sağ şerit kapalı.',
+      road: 'Kavacık TEM Bağlantısı',
+      reporter: 'Simülasyon • Burak S.',
+      lat: 41.0894,
+      lng: 29.0938
+    },
+    {
+      type: 'weather',
+      severity: 'medium',
+      description: 'Sahil yolunda yoğun yağış ve su birikintisi var, görüş mesafesi düştü.',
+      road: 'Bakırköy Sahil Yolu',
+      reporter: 'Simülasyon • Elif N.',
+      lat: 40.9746,
+      lng: 28.8753
+    }
+  ];
+
+  function runSimulationTick() {
+    const active = incidents.filter(isIncidentActive);
+    if (simIndex < SIM_POOL.length || active.length === 0) {
+      const tpl = SIM_POOL[simIndex % SIM_POOL.length];
+      simIndex += 1;
+      const jitterLat = (Math.random() - 0.5) * 0.008;
+      const jitterLng = (Math.random() - 0.5) * 0.008;
+      const inc = {
+        id: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        type: tpl.type,
+        severity: tpl.severity,
+        description: tpl.description,
+        road: tpl.road,
+        reporter: tpl.reporter,
+        lat: tpl.lat + jitterLat,
+        lng: tpl.lng + jitterLng,
+        confirmations: 1,
+        resolved: false,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + getBaseTtlMs(tpl.severity),
+        tags: extractIncidentTags(tpl.description, tpl.severity),
+        updates: []
+      };
+      saveIncidents([inc, ...incidents]);
+      renderAll();
+      showToast(`⚡ Canlı akış: ${inc.road} (${CATEGORIES[inc.type].label})`);
+      checkWatchZoneAlert(inc);
+      return;
+    }
+
+    const pick = active[Math.floor(Math.random() * active.length)];
+    pick.confirmations = (pick.confirmations || 1) + 1;
+    pick.expiresAt = Math.max(pick.expiresAt || Date.now(), Date.now()) + CONFIRM_EXTEND_MS;
+    if ((pick.updates || []).length < 3) {
+      pick.updates = [
+        ...(pick.updates || []),
+        {
+          id: `sim-upd-${Date.now()}`,
+          author: 'Canlı Kullanıcı',
+          text: 'Bölgeden geçtim, durum hâlâ devam ediyor.',
+          createdAt: Date.now()
+        }
+      ];
+    }
+    simIndex = 0;
+    saveIncidents([...incidents]);
+    renderAll();
+    showToast(`⚡ Topluluk doğrulaması: ${pick.road} (+1)`);
+  }
+
+  if (simToggleBtn) {
+    simToggleBtn.addEventListener('click', () => {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        simToggleBtn.classList.remove('active');
+        showToast('Canlı simülasyon durduruldu.');
+      } else {
+        simToggleBtn.classList.add('active');
+        showToast('Canlı simülasyon başlatıldı (her 7 sn yeni akış).');
+        setTimeout(runSimulationTick, 1200);
+        simTimer = setInterval(runSimulationTick, 7000);
+      }
+    });
+  }
+
+  if (watchZoneBtn) {
+    watchZoneBtn.addEventListener('click', () => {
+      if (watchZoneCircle) {
+        map.removeLayer(watchZoneCircle);
+        watchZoneCircle = null;
+        watchZoneCenter = null;
+        watchZoneBtn.classList.remove('active');
+        showToast('Bölge takibi kapatıldı.');
+        return;
+      }
+      const center = map.getCenter();
+      watchZoneCenter = { lat: center.lat, lng: center.lng };
+      watchZoneCircle = L.circle([center.lat, center.lng], {
+        radius: WATCH_RADIUS_M,
+        color: '#2563eb',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.1,
+        weight: 2,
+        dashArray: '6 6'
+      }).addTo(map);
+      watchZoneBtn.classList.add('active');
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      showToast('3 km yarıçaplı kritik olay takibi açıldı!');
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!detailModal.hidden) closeDetailModal();
@@ -1381,5 +1582,6 @@
   // Initial Load
   incidents = loadIncidents();
   renderTypeSelector();
+  renderTrustBar();
   renderAll();
 })();

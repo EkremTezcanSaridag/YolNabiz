@@ -147,6 +147,12 @@
         </div>
         <div class="feed-list" id="incidentFeed"></div>
       </section>
+
+      <!-- Contributor Trust Bar -->
+      <footer class="trust-bar" aria-label="Katkı puanın">
+        <span id="trustBadgeText">⭐ 0 Puan • Gözlemci</span>
+        <span class="trust-sub" id="trustContribText">0 katkı</span>
+      </footer>
     </aside>
 
     <!-- Map Area -->
@@ -155,6 +161,12 @@
 
       <!-- Map Controls Toolbar -->
       <div class="map-toolbar" role="toolbar" aria-label="Harita araçları">
+        <button type="button" class="toolbar-btn" id="simToggleBtn" title="Canlı topluluk simülasyonu">
+          ⚡ Canlı Simülasyon
+        </button>
+        <button type="button" class="toolbar-btn" id="watchZoneBtn" title="3 km bölgede kritik olay uyarısı">
+          🔔 Bölge Takibi
+        </button>
         <button type="button" class="toolbar-btn active" id="clusterToggleBtn" title="Yakın pinleri kümele">
           Kümeleme
         </button>
