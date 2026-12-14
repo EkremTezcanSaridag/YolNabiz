@@ -3,6 +3,22 @@
 
   const STORAGE_KEY = 'yolnabiz_incidents_v1';
   const CHANNEL_NAME = 'yolnabiz_live_sync';
+  const PREFS_KEY = 'yolnabiz_prefs_v1';
+
+  const TILE_LAYERS = {
+    standard: {
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      options: { maxZoom: 19, attribution: '&copy; OpenStreetMap katkıda bulunanları' }
+    },
+    voyager: {
+      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      options: { maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO' }
+    },
+    dark: {
+      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      options: { maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO' }
+    }
+  };
 
   const ICONS = {
     accident: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 2.2 6.5L21 9l-5 4 1.8 6.5L12 16l-5.8 3.5L8 13 3 9l6.8-.5Z"/></svg>',
@@ -125,16 +141,53 @@
   const severitySelector = document.getElementById('severitySelector');
   const reporterName = document.getElementById('reporterName');
   const roadName = document.getElementById('roadName');
+  const themeToggleBtn = document.getElementById('themeToggleBtn');
+  const mapLayerSelect = document.getElementById('mapLayerSelect');
 
   // Map Init (Istanbul)
   const map = L.map('map', {
     zoomControl: true
   }).setView([41.0369, 28.9990], 12);
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap katkıda bulunanları'
-  }).addTo(map);
+  let activeTileLayer = null;
+
+  function loadPrefs() {
+    try {
+      return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function savePrefs(patch) {
+    try {
+      const next = { ...loadPrefs(), ...patch };
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  function applyMapLayer(layerKey) {
+    const def = TILE_LAYERS[layerKey] || TILE_LAYERS.standard;
+    if (activeTileLayer) map.removeLayer(activeTileLayer);
+    activeTileLayer = L.tileLayer(def.url, def.options).addTo(map);
+    if (mapLayerSelect) mapLayerSelect.value = TILE_LAYERS[layerKey] ? layerKey : 'standard';
+  }
+
+  function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (themeToggleBtn) {
+      themeToggleBtn.innerHTML = isDark
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>';
+    }
+  }
+
+  const initialPrefs = loadPrefs();
+  applyTheme(initialPrefs.theme || 'light');
+  applyMapLayer(initialPrefs.mapLayer || (initialPrefs.theme === 'dark' ? 'dark' : 'standard'));
 
   // Helpers
   function escapeHtml(str) {
@@ -759,6 +812,24 @@
   // Mobile sidebar toggles
   openSidebarBtn.addEventListener('click', () => sidebar.classList.add('open'));
   closeSidebarBtn.addEventListener('click', () => sidebar.classList.remove('open'));
+
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', () => {
+      const nextTheme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      applyTheme(nextTheme);
+      const nextLayer = nextTheme === 'dark' ? 'dark' : 'standard';
+      applyMapLayer(nextLayer);
+      savePrefs({ theme: nextTheme, mapLayer: nextLayer });
+    });
+  }
+
+  if (mapLayerSelect) {
+    mapLayerSelect.addEventListener('change', () => {
+      const layer = mapLayerSelect.value;
+      applyMapLayer(layer);
+      savePrefs({ mapLayer: layer });
+    });
+  }
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;

@@ -36,10 +36,17 @@
           </div>
           <div>
             <h1>YolNabız</h1>
-            <p class="subtitle">Canlı Topluluk Haritası • v1.0</p>
+            <p class="subtitle">Canlı Topluluk Haritası • v2.0</p>
           </div>
         </div>
-        <button class="icon-btn mobile-close" id="closeSidebarBtn" title="Paneli kapat">✕</button>
+        <div class="header-actions">
+          <button class="icon-btn" id="themeToggleBtn" title="Koyu / Açık Tema" aria-label="Tema değiştir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+            </svg>
+          </button>
+          <button class="icon-btn mobile-close" id="closeSidebarBtn" title="Paneli kapat">✕</button>
+        </div>
       </header>
 
       <!-- Search -->
@@ -121,6 +128,15 @@
     <!-- Map Area -->
     <main class="map-wrapper">
       <div id="map"></div>
+
+      <!-- Map Controls Toolbar -->
+      <div class="map-toolbar" role="toolbar" aria-label="Harita araçları">
+        <select id="mapLayerSelect" class="toolbar-select" aria-label="Harita katmanı">
+          <option value="standard">Harita: Standart</option>
+          <option value="voyager">Harita: Modern</option>
+          <option value="dark">Harita: Gece</option>
+        </select>
+      </div>
 
       <!-- Mobile toggle -->
       <button class="fab-menu" id="openSidebarBtn" title="Paneli aç">
