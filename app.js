@@ -4,6 +4,11 @@
   const STORAGE_KEY = 'yolnabiz_incidents_v1';
   const CHANNEL_NAME = 'yolnabiz_live_sync';
   const PREFS_KEY = 'yolnabiz_prefs_v1';
+  const DEFAULT_TTL_MS = 60 * 60 * 1000;
+  const CRITICAL_TTL_MS = 90 * 60 * 1000;
+  const CONFIRM_EXTEND_MS = 20 * 60 * 1000;
+  const COMMENT_EXTEND_MS = 10 * 60 * 1000;
+  const DUPLICATE_RADIUS_M = 350;
 
   const TILE_LAYERS = {
     standard: {
@@ -106,6 +111,8 @@
   let heatmapEnabled = false;
   let markersLayer = null;
   let heatLayer = null;
+  let activeDetailId = null;
+  let nearbyDuplicateId = null;
 
   const markersById = new Map();
   const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
@@ -149,6 +156,25 @@
   const mapLayerSelect = document.getElementById('mapLayerSelect');
   const clusterToggleBtn = document.getElementById('clusterToggleBtn');
   const heatmapToggleBtn = document.getElementById('heatmapToggleBtn');
+
+  const duplicateHint = document.getElementById('duplicateHint');
+  const duplicateText = document.getElementById('duplicateText');
+  const confirmDuplicateBtn = document.getElementById('confirmDuplicateBtn');
+
+  const detailModal = document.getElementById('detailModal');
+  const closeDetailBtn = document.getElementById('closeDetailBtn');
+  const detailBadges = document.getElementById('detailBadges');
+  const detailTitle = document.getElementById('detailTitle');
+  const detailMeta = document.getElementById('detailMeta');
+  const detailDesc = document.getElementById('detailDesc');
+  const detailTtlLabel = document.getElementById('detailTtlLabel');
+  const detailTtlFill = document.getElementById('detailTtlFill');
+  const detailConfirmBtn = document.getElementById('detailConfirmBtn');
+  const detailResolveBtn = document.getElementById('detailResolveBtn');
+  const detailUpdateCount = document.getElementById('detailUpdateCount');
+  const detailUpdatesList = document.getElementById('detailUpdatesList');
+  const detailCommentForm = document.getElementById('detailCommentForm');
+  const detailCommentInput = document.getElementById('detailCommentInput');
 
   // Map Init (Istanbul)
   const map = L.map('map', {
@@ -257,6 +283,47 @@
     }, 3200);
   }
 
+  function getBaseTtlMs(severity) {
+    return severity === 'high' ? CRITICAL_TTL_MS : DEFAULT_TTL_MS;
+  }
+
+  function isIncidentActive(inc) {
+    if (inc.resolved) return false;
+    if (inc.expiresAt && inc.expiresAt <= Date.now()) return false;
+    return true;
+  }
+
+  function getRemainingMinutes(inc) {
+    const expiry = inc.expiresAt || inc.createdAt + getBaseTtlMs(inc.severity);
+    return Math.max(0, Math.ceil((expiry - Date.now()) / 60000));
+  }
+
+  function getFreshnessPercent(inc) {
+    const total = getBaseTtlMs(inc.severity);
+    const expiry = inc.expiresAt || inc.createdAt + total;
+    const left = Math.max(0, expiry - Date.now());
+    return Math.min(100, Math.max(4, Math.round((left / total) * 100)));
+  }
+
+  function distanceMeters(lat1, lng1, lat2, lng2) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371000;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function normalizeIncident(inc) {
+    return {
+      ...inc,
+      updates: Array.isArray(inc.updates) ? inc.updates : [],
+      expiresAt: inc.expiresAt || inc.createdAt + getBaseTtlMs(inc.severity)
+    };
+  }
+
   function generateDemoIncidents() {
     const now = Date.now();
     return [
@@ -271,7 +338,16 @@
         lng: 29.0342,
         confirmations: 14,
         resolved: false,
-        createdAt: now - 7 * 60 * 1000
+        createdAt: now - 7 * 60 * 1000,
+        expiresAt: now + 83 * 60 * 1000,
+        updates: [
+          {
+            id: 'upd-1',
+            author: 'Ayşe D.',
+            text: 'Çekici olay yerine ulaştı, sağ şeritten yavaş geçiş veriliyor.',
+            createdAt: now - 3 * 60 * 1000
+          }
+        ]
       },
       {
         id: 'demo-2',
@@ -284,7 +360,16 @@
         lng: 29.0077,
         confirmations: 8,
         resolved: false,
-        createdAt: now - 16 * 60 * 1000
+        createdAt: now - 16 * 60 * 1000,
+        expiresAt: now + 44 * 60 * 1000,
+        updates: [
+          {
+            id: 'upd-2',
+            author: 'Kerem Ö.',
+            text: 'Yıldız ışıklardan sonra akış kısmen açılıyor.',
+            createdAt: now - 5 * 60 * 1000
+          }
+        ]
       },
       {
         id: 'demo-3',
@@ -297,7 +382,9 @@
         lng: 29.0642,
         confirmations: 5,
         resolved: false,
-        createdAt: now - 34 * 60 * 1000
+        createdAt: now - 34 * 60 * 1000,
+        expiresAt: now + 35 * 60 * 1000,
+        updates: []
       },
       {
         id: 'demo-4',
@@ -310,7 +397,9 @@
         lng: 28.9781,
         confirmations: 11,
         resolved: false,
-        createdAt: now - 48 * 60 * 1000
+        createdAt: now - 48 * 60 * 1000,
+        expiresAt: now + 42 * 60 * 1000,
+        updates: []
       },
       {
         id: 'demo-5',
@@ -323,7 +412,9 @@
         lng: 29.0156,
         confirmations: 6,
         resolved: false,
-        createdAt: now - 22 * 60 * 1000
+        createdAt: now - 22 * 60 * 1000,
+        expiresAt: now + 38 * 60 * 1000,
+        updates: []
       },
       {
         id: 'demo-6',
@@ -336,7 +427,9 @@
         lng: 28.9953,
         confirmations: 4,
         resolved: false,
-        createdAt: now - 65 * 60 * 1000
+        createdAt: now - 40 * 60 * 1000,
+        expiresAt: now + 24 * 60 * 1000,
+        updates: []
       }
     ];
   }
@@ -346,7 +439,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.map(normalizeIncident);
       }
     } catch (_) {
       // ignore storage errors
@@ -400,10 +493,10 @@
 
   // Render Filter Chips & Modal Selectors
   function renderCategoryChips() {
-    const activeCount = incidents.filter((i) => !i.resolved).length;
-    let html = `<button class="chip ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">Tümü (${activeCount})</button>`;
+    const active = incidents.filter(isIncidentActive);
+    let html = `<button class="chip ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">Tümü (${active.length})</button>`;
     for (const cat of Object.values(CATEGORIES)) {
-      const count = incidents.filter((i) => !i.resolved && i.type === cat.id).length;
+      const count = active.filter((i) => i.type === cat.id).length;
       html += `<button class="chip ${activeCategory === cat.id ? 'active' : ''}" data-cat="${cat.id}">${iconBadge(cat.id)} ${cat.label} (${count})</button>`;
     }
     categoryChips.innerHTML = html;
@@ -455,27 +548,38 @@
     });
   }
 
-  function handlePopupAction(action, id) {
+  function confirmIncident(id) {
     const target = incidents.find((i) => i.id === id);
     if (!target) return;
+    target.confirmations = (target.confirmations || 0) + 1;
+    target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + CONFIRM_EXTEND_MS;
+    saveIncidents([...incidents]);
+    renderAll();
+    showToast('Bildirim doğrulandı (+20 dk süre uzatıldı)!');
+  }
 
-    if (action === 'confirm') {
-      target.confirmations = (target.confirmations || 0) + 1;
-      saveIncidents([...incidents]);
-      renderAll();
-      showToast('Bildirim doğrulandı, teşekkürler!');
-    } else if (action === 'resolve') {
-      target.resolved = true;
-      saveIncidents([...incidents]);
-      renderAll();
-      map.closePopup();
-      showToast('Olay çözüldü olarak işaretlendi.');
-    }
+  function resolveIncident(id) {
+    const target = incidents.find((i) => i.id === id);
+    if (!target) return;
+    target.resolved = true;
+    saveIncidents([...incidents]);
+    if (activeDetailId === id) closeDetailModal();
+    renderAll();
+    map.closePopup();
+    showToast('Olay çözüldü olarak işaretlendi.');
+  }
+
+  function handlePopupAction(action, id) {
+    if (action === 'confirm') confirmIncident(id);
+    else if (action === 'resolve') resolveIncident(id);
+    else if (action === 'detail') openDetailModal(id);
   }
 
   function buildPopupElement(inc) {
     const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
     const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
+    const updateCount = (inc.updates || []).length;
+    const ttlMin = getRemainingMinutes(inc);
     const wrapper = document.createElement('div');
     wrapper.className = 'popup-box';
     wrapper.innerHTML = `
@@ -486,11 +590,14 @@
       <p class="popup-desc">${escapeHtml(inc.description)}</p>
       <div class="popup-meta">
         📍 ${escapeHtml(inc.road || 'Belirtilmedi')}<br/>
-        👤 ${escapeHtml(inc.reporter || 'Anonim')} • ${timeAgo(inc.createdAt)}
+        👤 ${escapeHtml(inc.reporter || 'Anonim')} • ${timeAgo(inc.createdAt)} • ⏳ ${ttlMin} dk
       </div>
       <div class="popup-actions">
         <button type="button" class="popup-btn" data-action="confirm">
           👍 Hala var (${inc.confirmations})
+        </button>
+        <button type="button" class="popup-btn" data-action="detail">
+          💬 Detay (${updateCount})
         </button>
         <button type="button" class="popup-btn resolve" data-action="resolve">
           ✓ Çözüldü
@@ -509,7 +616,7 @@
 
   function getFilteredIncidents() {
     const list = incidents.filter(
-      (i) => !i.resolved && (activeCategory === 'all' || i.type === activeCategory)
+      (i) => isIncidentActive(i) && (activeCategory === 'all' || i.type === activeCategory)
     );
 
     if (sortMode === 'severity') {
@@ -519,6 +626,8 @@
       });
     } else if (sortMode === 'votes') {
       list.sort((a, b) => b.confirmations - a.confirmations || b.createdAt - a.createdAt);
+    } else if (sortMode === 'expiring') {
+      list.sort((a, b) => getRemainingMinutes(a) - getRemainingMinutes(b));
     } else {
       list.sort((a, b) => b.createdAt - a.createdAt);
     }
@@ -552,6 +661,10 @@
           const confirmBtn = popupEl?.querySelector('[data-action="confirm"]');
           if (confirmBtn) {
             confirmBtn.textContent = `👍 Hala var (${inc.confirmations})`;
+          }
+          const detailBtn = popupEl?.querySelector('[data-action="detail"]');
+          if (detailBtn) {
+            detailBtn.textContent = `💬 Detay (${(inc.updates || []).length})`;
           }
         } else {
           marker.setPopupContent(buildPopupElement(inc));
@@ -615,6 +728,8 @@
       .map((inc) => {
         const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
         const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
+        const updatesCount = (inc.updates || []).length;
+        const ttlMin = getRemainingMinutes(inc);
         return `
           <article class="incident-card" data-id="${escapeHtml(inc.id)}">
             <div class="incident-card-top">
@@ -626,7 +741,7 @@
             <p class="incident-desc">${escapeHtml(inc.description)}</p>
             <div class="incident-meta">
               <span>📍 ${escapeHtml(inc.road || 'Konum pini')}</span>
-              <span>👍 ${inc.confirmations} • ${timeAgo(inc.createdAt)}</span>
+              <span>👍 ${inc.confirmations} • 💬 ${updatesCount} • ⏳ ${ttlMin} dk</span>
             </div>
           </article>
         `;
@@ -644,10 +759,72 @@
   }
 
   function renderStats() {
-    const active = incidents.filter((i) => !i.resolved);
+    const active = incidents.filter(isIncidentActive);
     statActive.textContent = String(active.length);
     statCritical.textContent = String(active.filter((i) => i.severity === 'high').length);
     statConfirmations.textContent = String(active.reduce((sum, i) => sum + (i.confirmations || 0), 0));
+  }
+
+  function renderDetailModal() {
+    if (!activeDetailId || detailModal.hidden) return;
+    const inc = incidents.find((i) => i.id === activeDetailId);
+    if (!inc || !isIncidentActive(inc)) {
+      closeDetailModal();
+      return;
+    }
+
+    const cat = CATEGORIES[inc.type] || CATEGORIES.hazard;
+    const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
+    const pct = getFreshnessPercent(inc);
+    const ttlMin = getRemainingMinutes(inc);
+    const updates = inc.updates || [];
+
+    detailBadges.innerHTML = `
+      <span class="type-pill" style="background:${cat.softBg}; color:${cat.color};">
+        ${iconBadge(cat.id)} ${escapeHtml(cat.label)}
+      </span>
+      <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
+    `;
+    detailTitle.textContent = inc.road || 'Olay Detayı';
+    detailMeta.textContent = `${inc.reporter || 'Anonim'} • ${timeAgo(inc.createdAt)} • ${inc.lat.toFixed(4)}, ${inc.lng.toFixed(4)}`;
+    detailDesc.textContent = inc.description;
+    detailTtlLabel.textContent = `${ttlMin} dk kaldı (%${pct})`;
+    detailTtlFill.style.width = `${pct}%`;
+    detailTtlFill.style.background = pct > 50 ? 'var(--success)' : pct > 25 ? 'var(--warning)' : 'var(--danger)';
+
+    detailConfirmBtn.textContent = `👍 Hala var (${inc.confirmations})`;
+    detailUpdateCount.textContent = `${updates.length} güncelleme`;
+
+    if (updates.length === 0) {
+      detailUpdatesList.innerHTML = '<div class="timeline-empty">Henüz durum güncellemesi eklenmemiş. İlk bilgiyi sen paylaş!</div>';
+    } else {
+      detailUpdatesList.innerHTML = updates
+        .slice()
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(
+          (u) => `
+          <div class="timeline-item">
+            <div class="timeline-item-head">
+              <strong>${escapeHtml(u.author || 'Anonim')}</strong>
+              <span>${timeAgo(u.createdAt)}</span>
+            </div>
+            <div>${escapeHtml(u.text)}</div>
+          </div>`
+        )
+        .join('');
+    }
+  }
+
+  function openDetailModal(id) {
+    activeDetailId = id;
+    detailModal.hidden = false;
+    detailCommentInput.value = '';
+    renderDetailModal();
+  }
+
+  function closeDetailModal() {
+    detailModal.hidden = true;
+    activeDetailId = null;
   }
 
   function renderAll() {
@@ -657,6 +834,7 @@
     renderMarkers(filtered);
     renderHeatmap(filtered);
     renderFeed(filtered);
+    renderDetailModal();
   }
 
   // Pick Mode & Modal
@@ -665,6 +843,20 @@
     pickBanner.hidden = !enabled;
     mapWrapper.classList.toggle('pick-mode', enabled);
     if (enabled) sidebar.classList.remove('open');
+  }
+
+  function findNearbyDuplicate(latlng) {
+    let closest = null;
+    let closestDist = Infinity;
+    for (const inc of incidents) {
+      if (!isIncidentActive(inc)) continue;
+      const dist = distanceMeters(latlng.lat, latlng.lng, inc.lat, inc.lng);
+      if (dist <= DUPLICATE_RADIUS_M && dist < closestDist) {
+        closest = inc;
+        closestDist = dist;
+      }
+    }
+    return closest ? { incident: closest, distance: Math.round(closestDist) } : null;
   }
 
   function openReportModal(latlng) {
@@ -676,6 +868,18 @@
     aiSuggestion = null;
     selectedType = 'accident';
     selectedSeverity = 'medium';
+
+    const nearby = findNearbyDuplicate(latlng);
+    if (nearby) {
+      nearbyDuplicateId = nearby.incident.id;
+      const cat = CATEGORIES[nearby.incident.type] || CATEGORIES.hazard;
+      duplicateText.textContent = `${nearby.distance}m yakında "${cat.label}": ${nearby.incident.road || nearby.incident.description.slice(0, 45)}`;
+      duplicateHint.hidden = false;
+    } else {
+      nearbyDuplicateId = null;
+      duplicateHint.hidden = true;
+    }
+
     renderTypeSelector();
     updateSeverityButtons();
     reportModal.hidden = false;
@@ -775,7 +979,9 @@
       lng: pendingLatLng.lng,
       confirmations: 1,
       resolved: false,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      expiresAt: Date.now() + getBaseTtlMs(selectedSeverity),
+      updates: []
     };
 
     saveIncidents([newIncident, ...incidents]);
@@ -924,11 +1130,59 @@
     });
   }
 
+  confirmDuplicateBtn.addEventListener('click', () => {
+    if (!nearbyDuplicateId) return;
+    const id = nearbyDuplicateId;
+    closeReportModal();
+    confirmIncident(id);
+    const inc = incidents.find((i) => i.id === id);
+    if (inc) focusIncidentMarker(inc, 15);
+  });
+
+  closeDetailBtn.addEventListener('click', closeDetailModal);
+  detailModal.addEventListener('click', (e) => {
+    if (e.target === detailModal) closeDetailModal();
+  });
+  detailConfirmBtn.addEventListener('click', () => {
+    if (activeDetailId) confirmIncident(activeDetailId);
+  });
+  detailResolveBtn.addEventListener('click', () => {
+    if (activeDetailId) resolveIncident(activeDetailId);
+  });
+
+  detailCommentForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!activeDetailId) return;
+    const text = detailCommentInput.value.trim();
+    if (!text) return;
+    const target = incidents.find((i) => i.id === activeDetailId);
+    if (!target) return;
+
+    const update = {
+      id: `upd-${Date.now()}`,
+      author: reporterName.value.trim() || 'Kullanıcı',
+      text,
+      createdAt: Date.now()
+    };
+    target.updates = [...(target.updates || []), update];
+    target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + COMMENT_EXTEND_MS;
+    detailCommentInput.value = '';
+    saveIncidents([...incidents]);
+    renderAll();
+    showToast('Durum güncellemesi eklendi (+10 dk süre uzatıldı).');
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!reportModal.hidden) closeReportModal();
+    if (!detailModal.hidden) closeDetailModal();
+    else if (!reportModal.hidden) closeReportModal();
     else if (pickMode) setPickMode(false);
   });
+
+  // Periodic TTL & relative timestamp refresh
+  setInterval(() => {
+    renderAll();
+  }, 30000);
 
   // Cross-tab Real-Time Sync
   if (syncChannel) {

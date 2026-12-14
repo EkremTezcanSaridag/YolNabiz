@@ -119,6 +119,7 @@
             <option value="newest">En Yeni</option>
             <option value="severity">Öncelik (Kritik)</option>
             <option value="votes">En Çok Doğrulanan</option>
+            <option value="expiring">Süresi Yaklaşan</option>
           </select>
         </div>
         <div class="chip-group" id="categoryChips"></div>
@@ -187,6 +188,14 @@
         <button class="icon-btn" id="closeModalBtn" aria-label="Kapat">✕</button>
       </div>
 
+      <div class="duplicate-banner" id="duplicateHint" hidden>
+        <div class="duplicate-text">
+          <strong>⚠️ Yakında benzer bildirim var</strong>
+          <span id="duplicateText"></span>
+        </div>
+        <button type="button" class="btn-outline btn-sm" id="confirmDuplicateBtn">Bunu Doğrula (+1)</button>
+      </div>
+
       <form id="reportForm">
         <div class="form-group">
           <label for="incidentDesc">Kısa Açıklama</label>
@@ -234,6 +243,56 @@
           <button type="submit" class="btn-primary">Haritada Yayınla</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Incident Detail & Live Timeline Modal -->
+  <div class="modal-backdrop" id="detailModal" hidden>
+    <div class="modal-card detail-card" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+      <div class="modal-header">
+        <div>
+          <div class="detail-badges" id="detailBadges"></div>
+          <h2 id="detailTitle">Olay Detayı</h2>
+          <p class="modal-coords" id="detailMeta"></p>
+        </div>
+        <button class="icon-btn" id="closeDetailBtn" aria-label="Kapat">✕</button>
+      </div>
+
+      <p class="detail-desc" id="detailDesc"></p>
+
+      <div class="freshness-box">
+        <div class="freshness-head">
+          <span>Canlılık / TTL Süresi</span>
+          <strong id="detailTtlLabel"></strong>
+        </div>
+        <div class="freshness-track">
+          <div class="freshness-fill" id="detailTtlFill"></div>
+        </div>
+      </div>
+
+      <div class="detail-actions">
+        <button type="button" class="btn-primary" id="detailConfirmBtn">👍 Hala var</button>
+        <button type="button" class="btn-outline" id="detailResolveBtn">✓ Çözüldü İşaretle</button>
+      </div>
+
+      <div class="timeline-section">
+        <div class="section-head">
+          <span>Canlı Durum Güncellemeleri</span>
+          <span id="detailUpdateCount">0 güncelleme</span>
+        </div>
+        <div class="timeline-list" id="detailUpdatesList"></div>
+
+        <form class="comment-form" id="detailCommentForm">
+          <input
+            type="text"
+            id="detailCommentInput"
+            placeholder="Durum güncellemesi ekle (örn: Çekici geldi)..."
+            maxlength="160"
+            required
+          />
+          <button type="submit" class="btn-primary btn-sm-submit">Gönder</button>
+        </form>
+      </div>
     </div>
   </div>
 
