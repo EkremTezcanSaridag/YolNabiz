@@ -53,6 +53,12 @@
           </div>
         </div>
         <div class="header-actions">
+          <button class="icon-btn" id="openSettingsBtn" title="Bulut Senkronizasyon & AI Ayarları" aria-label="Ayarlar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
           <button class="icon-btn" id="themeToggleBtn" title="Koyu / Açık Tema" aria-label="Tema değiştir">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
@@ -320,6 +326,42 @@
           <button type="submit" class="btn-primary btn-sm-submit">Gönder</button>
         </form>
       </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync & AI Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="settingsTitle">Senkronizasyon & AI Ayarları</h2>
+          <p class="modal-coords" id="syncStatusText">Mod: Yerel + Sekmeler Arası Canlı</p>
+        </div>
+        <button class="icon-btn" id="closeSettingsBtn" aria-label="Kapat">✕</button>
+      </div>
+
+      <form id="settingsForm">
+        <div class="form-group">
+          <label for="supabaseUrlInput">Supabase Project URL (Çok Kullanıcılı Bulut)</label>
+          <input type="url" id="supabaseUrlInput" placeholder="https://xxxx.supabase.co" />
+        </div>
+        <div class="form-group">
+          <label for="supabaseKeyInput">Supabase Anon / Publishable Key</label>
+          <input type="password" id="supabaseKeyInput" placeholder="eyJ... veya sb_publishable_..." />
+        </div>
+        <div class="form-group">
+          <label for="geminiKeyInput">Gemini API Key (Opsiyonel Canlı AI Brifing)</label>
+          <input type="password" id="geminiKeyInput" placeholder="AIza... (boş bırakılırsa yerel AI çalışır)" />
+        </div>
+        <p class="settings-note">
+          Anahtarlar yalnızca tarayıcında (localStorage) saklanır. Supabase tablosu için repodaki <code>supabase/schema.sql</code> dosyasını çalıştırabilirsin.
+        </p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-outline" id="resetCloudBtn">Yerel Moda Dön</button>
+          <button type="submit" class="btn-primary">Kaydet & Bağlan</button>
+        </div>
+      </form>
     </div>
   </div>
 

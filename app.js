@@ -191,6 +191,19 @@
   const trustBadgeText = document.getElementById('trustBadgeText');
   const trustContribText = document.getElementById('trustContribText');
 
+  const openSettingsBtn = document.getElementById('openSettingsBtn');
+  const settingsModal = document.getElementById('settingsModal');
+  const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+  const settingsForm = document.getElementById('settingsForm');
+  const syncStatusText = document.getElementById('syncStatusText');
+  const supabaseUrlInput = document.getElementById('supabaseUrlInput');
+  const supabaseKeyInput = document.getElementById('supabaseKeyInput');
+  const geminiKeyInput = document.getElementById('geminiKeyInput');
+  const resetCloudBtn = document.getElementById('resetCloudBtn');
+
+  let supabaseClient = null;
+  let supabaseChannel = null;
+
   // Map Init (Istanbul)
   const map = L.map('map', {
     zoomControl: true
@@ -740,6 +753,10 @@
     target.confirmations = (target.confirmations || 0) + 1;
     target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + CONFIRM_EXTEND_MS;
     saveIncidents([...incidents]);
+    cloudUpdateIncident(target.id, {
+      confirmations: target.confirmations,
+      expires_at: new Date(target.expiresAt).toISOString()
+    });
     awardPoints(5);
     renderAll();
     showToast('Bildirim doğrulandı (+5 puan, +20 dk süre)!');
@@ -750,6 +767,7 @@
     if (!target) return;
     target.resolved = true;
     saveIncidents([...incidents]);
+    cloudUpdateIncident(target.id, { resolved: true });
     awardPoints(10);
     if (activeDetailId === id) closeDetailModal();
     renderAll();
@@ -1185,6 +1203,7 @@
     };
 
     saveIncidents([newIncident, ...incidents]);
+    cloudInsertIncident(newIncident);
     awardPoints(15);
     activeCategory = 'all';
     closeReportModal();
@@ -1370,6 +1389,7 @@
     target.expiresAt = Math.max(target.expiresAt || Date.now(), Date.now()) + COMMENT_EXTEND_MS;
     detailCommentInput.value = '';
     saveIncidents([...incidents]);
+    cloudInsertUpdate(target.id, update, target.expiresAt);
     awardPoints(5);
     renderAll();
     showToast('Durum güncellemesi eklendi (+5 puan).');
@@ -1549,9 +1569,188 @@
     });
   }
 
+  // Optional Pluggable Supabase Realtime Sync Adapter
+  function mapRowToIncident(row) {
+    return {
+      id: row.id,
+      type: row.type,
+      severity: row.severity,
+      description: row.description,
+      road: row.road,
+      reporter: row.reporter,
+      lat: row.lat,
+      lng: row.lng,
+      confirmations: row.confirmations || 1,
+      resolved: Boolean(row.resolved),
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      createdAt: new Date(row.created_at).getTime(),
+      expiresAt: new Date(row.expires_at).getTime(),
+      updates: Array.isArray(row.incident_updates)
+        ? row.incident_updates.map((u) => ({
+            id: u.id,
+            author: u.author,
+            text: u.text,
+            createdAt: new Date(u.created_at).getTime()
+          }))
+        : []
+    };
+  }
+
+  async function refreshFromSupabase() {
+    if (!supabaseClient) return;
+    const { data, error } = await supabaseClient
+      .from('incidents')
+      .select('*, incident_updates(*)')
+      .eq('resolved', false)
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      incidents = data.map(mapRowToIncident);
+      renderAll();
+    }
+  }
+
+  async function cloudInsertIncident(inc) {
+    if (!supabaseClient) return;
+    const { data, error } = await supabaseClient
+      .from('incidents')
+      .insert({
+        type: inc.type,
+        severity: inc.severity,
+        description: inc.description,
+        road: inc.road,
+        reporter: inc.reporter,
+        lat: inc.lat,
+        lng: inc.lng,
+        confirmations: inc.confirmations,
+        tags: inc.tags || [],
+        expires_at: new Date(inc.expiresAt).toISOString()
+      })
+      .select('*, incident_updates(*)')
+      .single();
+
+    if (!error && data) {
+      const mapped = mapRowToIncident(data);
+      incidents = [mapped, ...incidents.filter((i) => i.id !== inc.id && i.id !== mapped.id)];
+      renderAll();
+    }
+  }
+
+  async function cloudUpdateIncident(id, patch) {
+    if (!supabaseClient || !String(id).includes('-')) return;
+    await supabaseClient.from('incidents').update(patch).eq('id', id);
+  }
+
+  async function cloudInsertUpdate(incidentId, update, newExpiresAt) {
+    if (!supabaseClient) return;
+    await supabaseClient.from('incident_updates').insert({
+      incident_id: incidentId,
+      author: update.author,
+      text: update.text
+    });
+    await cloudUpdateIncident(incidentId, {
+      expires_at: new Date(newExpiresAt).toISOString()
+    });
+  }
+
+  async function initSupabaseFromPrefs() {
+    const prefs = loadPrefs();
+    if (!prefs.supabaseUrl || !prefs.supabaseKey) {
+      if (supabaseChannel && supabaseClient) {
+        supabaseClient.removeChannel(supabaseChannel);
+      }
+      supabaseClient = null;
+      supabaseChannel = null;
+      if (syncStatusText) syncStatusText.textContent = 'Mod: Yerel + Sekmeler Arası Canlı';
+      return false;
+    }
+
+    try {
+      if (syncStatusText) syncStatusText.textContent = 'Supabase bağlantısı kuruluyor...';
+      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+      supabaseClient = createClient(prefs.supabaseUrl, prefs.supabaseKey);
+      await refreshFromSupabase();
+
+      if (supabaseChannel) supabaseClient.removeChannel(supabaseChannel);
+      supabaseChannel = supabaseClient
+        .channel('yolnabiz-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents' }, (payload) => {
+          refreshFromSupabase();
+          if (payload.eventType === 'INSERT' && payload.new) {
+            checkWatchZoneAlert(mapRowToIncident(payload.new));
+          }
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'incident_updates' }, () => {
+          refreshFromSupabase();
+        })
+        .subscribe();
+
+      if (syncStatusText) syncStatusText.textContent = 'Mod: Supabase Bulut Realtime (Aktif)';
+      return true;
+    } catch (_) {
+      supabaseClient = null;
+      if (syncStatusText) syncStatusText.textContent = 'Bağlantı hatası — Yerel modda çalışıyor';
+      return false;
+    }
+  }
+
+  function openSettingsModal() {
+    const prefs = loadPrefs();
+    supabaseUrlInput.value = prefs.supabaseUrl || '';
+    supabaseKeyInput.value = prefs.supabaseKey || '';
+    geminiKeyInput.value = prefs.geminiKey || '';
+    settingsModal.hidden = false;
+  }
+
+  function closeSettingsModal() {
+    settingsModal.hidden = true;
+  }
+
+  if (openSettingsBtn) openSettingsBtn.addEventListener('click', openSettingsModal);
+  if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', closeSettingsModal);
+  if (settingsModal) {
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettingsModal();
+    });
+  }
+
+  if (settingsForm) {
+    settingsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      savePrefs({
+        supabaseUrl: supabaseUrlInput.value.trim(),
+        supabaseKey: supabaseKeyInput.value.trim(),
+        geminiKey: geminiKeyInput.value.trim()
+      });
+      const connected = await initSupabaseFromPrefs();
+      closeSettingsModal();
+      showToast(
+        connected
+          ? 'Supabase Bulut Realtime bağlantısı aktif!'
+          : 'Ayarlar kaydedildi (Yerel mod / Gemini anahtarı güncellendi).'
+      );
+    });
+  }
+
+  if (resetCloudBtn) {
+    resetCloudBtn.addEventListener('click', async () => {
+      savePrefs({ supabaseUrl: '', supabaseKey: '', geminiKey: '' });
+      supabaseUrlInput.value = '';
+      supabaseKeyInput.value = '';
+      geminiKeyInput.value = '';
+      await initSupabaseFromPrefs();
+      incidents = loadIncidents();
+      renderAll();
+      closeSettingsModal();
+      showToast('Yerel demo moduna dönüldü.');
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!detailModal.hidden) closeDetailModal();
+    if (!settingsModal.hidden) closeSettingsModal();
+    else if (!detailModal.hidden) closeDetailModal();
     else if (!reportModal.hidden) closeReportModal();
     else if (pickMode) setPickMode(false);
   });
@@ -1564,7 +1763,7 @@
   // Cross-tab Real-Time Sync
   if (syncChannel) {
     syncChannel.addEventListener('message', (event) => {
-      if (event.data?.type === 'SYNC_INCIDENTS') {
+      if (event.data?.type === 'SYNC_INCIDENTS' && !supabaseClient) {
         incidents = loadIncidents();
         renderAll();
         showToast('Harita başka bir kullanıcı tarafından güncellendi.');
@@ -1573,7 +1772,7 @@
   }
 
   window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY) {
+    if (event.key === STORAGE_KEY && !supabaseClient) {
       incidents = loadIncidents();
       renderAll();
     }
@@ -1584,4 +1783,5 @@
   renderTypeSelector();
   renderTrustBar();
   renderAll();
+  initSupabaseFromPrefs();
 })();

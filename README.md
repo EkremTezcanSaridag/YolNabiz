@@ -1,41 +1,43 @@
-# YolNabız — Canlı Harita & Olay Bildirim Platformu (v1.0)
+# YolNabız — Canlı Harita & Olay Bildirim Platformu (v2.0)
 
-AI Destekli Yazılım Geliştirme dersi için geliştirilen, kullanıcıların harita üzerinde anlık olarak kaza, yoğun trafik, yol çalışması, tehlike/engel, polis kontrolü ve hava/buzlanma gibi olayları bildirip doğrulayabildiği dinamik web uygulaması.
+AI Destekli Yazılım Geliştirme dersi için geliştirilen, kullanıcıların harita üzerinde anlık olarak kaza, yoğun trafik, yol çalışması, tehlike/engel, polis kontrolü ve hava/buzlanma gibi olayları bildirip doğrulayabildiği dinamik topluluk haritası.
 
 **Canlı Demo (GitHub Pages):** `https://ekremtezcansaridag.github.io/YolNabiz/`
 
-> **Not (v1.0):** Bu sürümde veriler tarayıcı `localStorage` üzerinde tutulur ve aynı tarayıcıdaki farklı sekmeler arasında `BroadcastChannel` ile anlık senkronize olur. Farklı cihazlar arası ortak akış v2'de Supabase Realtime ile eklenecektir.
+---
 
-## v1.0 Özellikleri
+## v2.0 Özellikleri
 
-- **İnteraktif Harita (Leaflet + OpenStreetMap):** API anahtarı gerektirmeden çalışır.
-- **Konum Arama & Konumuma Git:** Nominatim üzerinden semt/cadde arama ve tarayıcı geolocation desteği.
-- **Haritadan Olay Bildirme:** "Olay Bildir" ile haritada herhangi bir noktaya tıklayıp açıklama, tür, şiddet ve bölge bilgisi girme.
-- **AI Destekli Akıllı Öneri (Local Prototype):** Açıklama yazıldıkça metni analiz edip olay türünü ve şiddetini otomatik önerir.
-- **Topluluk Doğrulama (Crowdsourcing):** "Hala var (+1)" ile olayları doğrulama ve "Çözüldü" ile haritadan kaldırma.
-- **Canlı Akış & Filtreleme:** Kategoriye göre filtreleme, en yeni / kritik / en çok doğrulanan sırasına göre listeleme.
-- **Sekmeler Arası Anlık Senkronizasyon:** `BroadcastChannel` + `localStorage` sayesinde iki farklı tarayıcı sekmesinde açıldığında yeni bildirimler ve güncellemeler anında yansır.
-- **Mobil Uyumlu Arayüz:** Dar ekranlarda açılıp kapanabilen yan panel.
+- **İnteraktif Harita & Katmanlar:** Leaflet + OpenStreetMap / CartoDB Voyager / Gece harita katmanları ve **Koyu / Açık Tema** desteği.
+- **Pin Kümeleme & Isı Haritası:** `Leaflet.markercluster` ile yoğun noktalarda otomatik kümeleme ve şiddet/doğrulama ağırlıklı **Isı Haritası** katmanı.
+- **Canlı AI Trafik Brifingi & Akıllı Etiketleme:**
+  - Aktif olayları analiz edip şehir risk seviyesi ve öneri üreten canlı brifing kartı (opsiyonel **Gemini 2.5 Flash** API anahtarı desteğiyle).
+  - Yazılan açıklamadan olay türü, şiddet ve `#ŞeritKapalı`, `#YüksekGecikme` gibi yapısal etiketleri otomatik çıkarma.
+  - **Sesle Olay Bildir:** Türkçe (`tr-TR`) Web Speech API dikte desteği.
+- **Olay Detay Paneli, Canlı Yorumlar & TTL Tazelik Süresi:**
+  - Her olayın otomatik yaşam süresi (TTL) vardır; **"👍 Hala var"** doğrulaması `+20 dk`, durum yorumu `+10 dk` ömrünü uzatır.
+  - Yakın konumda (350m içinde) mevcut bildirim varsa **Mükerrer Bildirim Uyarısı** ile tek tıkla doğrulama.
+- **Canlı Simülasyon & 3 km Bölge Takibi:**
+  - Sunum/demo için **⚡ Canlı Simülasyon** modu ile otomatik akan olaylar ve topluluk doğrulamaları.
+  - **🔔 Bölge Takibi:** Harita merkezinin 3 km çevresinde kritik olay oluştuğunda anlık uyarı ve tarayıcı bildirimi.
+- **Topluluk Güven Puanı:** Bildirim (+15), doğrulama (+5), yorum (+5) ve çözüm (+10) ile rütbe ilerlemesi (`Gözlemci` → `Şehir Muhafızı`).
+- **Çift Senkronizasyon Modu:**
+  1. **Yerel + Sekmeler Arası Canlı (Varsayılan):** `localStorage` + `BroadcastChannel` ile sıfır kurulum.
+  2. **Supabase Bulut Realtime (Opsiyonel):** Sağ üstteki `⚙️` ayarlar penceresinden Supabase URL & Anon Key girildiğinde tüm cihazlar arasında gerçek zamanlı Postgres senkronizasyonu.
 
-## Çalıştırma
+---
 
-Sıfır kurulum gerektirir. Proje klasöründe:
+## Yerel Çalıştırma
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Ardından tarayıcıda `http://localhost:8000` adresini açın. (Canlı senkronizasyonu test etmek için aynı adresi ikinci bir sekmede açıp birinde olay bildirebilirsiniz.)
+Tarayıcıda `http://localhost:8000` adresini açın.
 
-## Yol Haritası (v2+ Önerileri)
+## Çok Kullanıcılı Bulut Modu (Supabase Kurulumu)
 
-1. **Gerçek Çok Kullanıcılı Backend (Supabase / Firebase):** `localStorage` yerine Postgres + Realtime abonelikleriyle farklı cihazlardan anlık senkronizasyon.
-2. **Gerçek AI Katmanı:**
-   - Serbest metinden otomatik kategori, şiddet ve özet çıkarma (LLM).
-   - Yüklenen olay fotoğrafından araç hasarı / yoğunluk analizi ve spam tespiti.
-   - Aynı bölgedeki mükerrer bildirimleri kümeleme (deduplication).
-3. **Kullanıcı Sistemi & Güvenilirlik Puanı:** Kimlik doğrulama, doğru bildirimlerle rozet/puan kazanma, kötüye kullanımı azaltma.
-4. **Otomatik Süre Aşımı (TTL):** Uzun süre doğrulanmayan bildirimlerin otomatik pasife düşmesi.
-5. **Rota & Bölge Uyarıları:** Kaydedilen güzergâhta (ev-okul) kritik olay olduğunda push/tarayıcı bildirimi.
-6. **Isı Haritası (Heatmap):** Kaza ve yoğunlukların sık yaşandığı kara noktaları görselleştirme.
-7. **Karanlık Mod & Marker Clustering:** Çok sayıda olay biriktiğinde haritayı temiz tutmak için kümeleme.
+1. Ücretsiz bir [Supabase](https://supabase.com) projesi oluşturun.
+2. **SQL Editor** içinde [`supabase/schema.sql`](supabase/schema.sql) dosyasını çalıştırın (`incidents`, `incident_updates`, RLS politikaları ve Realtime yayını kurulur).
+3. Uygulamada sağ üstteki **⚙️ Ayarlar** ikonuna tıklayıp **Project URL** ve **Anon / Publishable Key** bilgilerini girin.
+4. Artık GitHub Pages linkini açan her kullanıcı aynı canlı harita akışını paylaşır.

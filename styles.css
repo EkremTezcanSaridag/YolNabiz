@@ -1229,6 +1229,20 @@ body {
   background: #b91c1c;
 }
 
+.settings-note {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
+.settings-note code {
+  background: var(--panel-muted);
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+}
+
 /* Toast */
 .toast-container {
   position: absolute;
