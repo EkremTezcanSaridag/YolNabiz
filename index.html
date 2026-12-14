@@ -111,6 +111,16 @@
         </div>
       </section>
 
+      <!-- Live AI Briefing -->
+      <section class="ai-briefing-card" aria-label="Canlı AI trafik özeti">
+        <div class="ai-briefing-head">
+          <span class="ai-badge">AI Brifing</span>
+          <span class="ai-risk-pill" id="aiRiskPill">Normal</span>
+          <button type="button" class="text-btn" id="refreshAiBriefBtn" title="Özeti yenile">Analiz Et</button>
+        </div>
+        <p class="ai-briefing-text" id="aiBriefingText">Harita verileri analiz ediliyor...</p>
+      </section>
+
       <!-- Category Filter Chips -->
       <section class="filters-section">
         <div class="section-head">
@@ -198,7 +208,12 @@
 
       <form id="reportForm">
         <div class="form-group">
-          <label for="incidentDesc">Kısa Açıklama</label>
+          <div class="label-row">
+            <label for="incidentDesc">Kısa Açıklama</label>
+            <button type="button" class="text-btn voice-btn" id="voiceReportBtn" title="Mikrofonla yazdır">
+              🎙️ Sesle Yazdır
+            </button>
+          </div>
           <textarea
             id="incidentDesc"
             rows="3"

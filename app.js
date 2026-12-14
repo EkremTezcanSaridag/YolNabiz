@@ -176,6 +176,11 @@
   const detailCommentForm = document.getElementById('detailCommentForm');
   const detailCommentInput = document.getElementById('detailCommentInput');
 
+  const aiRiskPill = document.getElementById('aiRiskPill');
+  const aiBriefingText = document.getElementById('aiBriefingText');
+  const refreshAiBriefBtn = document.getElementById('refreshAiBriefBtn');
+  const voiceReportBtn = document.getElementById('voiceReportBtn');
+
   // Map Init (Istanbul)
   const map = L.map('map', {
     zoomControl: true
@@ -461,7 +466,31 @@
     }
   }
 
-  // AI-like lightweight local classifier (ready to swap with an LLM endpoint in v2)
+  // AI-like lightweight local classifier & NLP tag extractor
+  const TAG_RULES = [
+    { tag: '#ŞeritKapalı', words: ['şerit', 'serit', 'kapalı', 'kapali', 'daraltıldı'] },
+    { tag: '#EkipYönlendirmesi', words: ['ekip', 'polis', 'ambulans', 'çekici', 'cekici', 'itfaiye'] },
+    { tag: '#KayganZemin', words: ['su birikintisi', 'buz', 'kaygan', 'yağ', 'yagmur', 'kar'] },
+    { tag: '#YüksekGecikme', words: ['kilit', 'durdu', 'zincirleme', '15 km', 'yoğunluk', 'kuyruk'] },
+    { tag: '#GeceRiski', words: ['çukur', 'cukur', 'gece', 'karanlık', 'taş', 'tas'] }
+  ];
+
+  function extractIncidentTags(text, severity) {
+    const lower = String(text || '').toLowerCase();
+    const tags = [];
+    for (const rule of TAG_RULES) {
+      if (rule.words.some((w) => lower.includes(w))) {
+        tags.push(rule.tag);
+      }
+    }
+    if (severity === 'high' && !tags.includes('#YüksekGecikme')) {
+      tags.push('~20+ dk gecikme');
+    } else if (severity === 'medium' && tags.length === 0) {
+      tags.push('~10 dk gecikme');
+    }
+    return tags.slice(0, 3);
+  }
+
   function analyzeDescription(text) {
     const lower = text.toLowerCase();
     if (lower.trim().length < 5) return null;
@@ -487,8 +516,102 @@
       suggestedSeverity = 'low';
     }
 
-    if (!bestType && !suggestedSeverity) return null;
-    return { type: bestType, severity: suggestedSeverity };
+    const tags = extractIncidentTags(text, suggestedSeverity || 'medium');
+    if (!bestType && !suggestedSeverity && tags.length === 0) return null;
+    return { type: bestType, severity: suggestedSeverity, tags };
+  }
+
+  function buildLocalAiBriefing(active) {
+    if (active.length === 0) {
+      return {
+        risk: 'Düşük',
+        riskClass: '',
+        summary: 'Haritada aktif olay görünmüyor. Tüm ana arterler açık görünüyor.'
+      };
+    }
+
+    const critical = active.filter((i) => i.severity === 'high');
+    const medium = active.filter((i) => i.severity === 'medium');
+    const counts = {};
+    for (const inc of active) {
+      counts[inc.type] = (counts[inc.type] || 0) + 1;
+    }
+    const topTypeId = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    const topCat = CATEGORIES[topTypeId]?.label || 'Olay';
+
+    const hotspots = (critical.length > 0 ? critical : active)
+      .slice(0, 2)
+      .map((i) => (i.road || 'Bilinmeyen bölge').split('/')[0].trim());
+
+    if (critical.length >= 2) {
+      return {
+        risk: 'Kritik Yoğunluk',
+        riskClass: 'risk-high',
+        summary: `${active.length} aktif olayın ${critical.length} tanesi kritik seviyede (${hotspots.join(', ')}). Baskın durum: ${topCat}; alternatif güzergâh önerilir.`
+      };
+    }
+    if (critical.length === 1 || medium.length >= 2) {
+      return {
+        risk: 'Orta Risk',
+        riskClass: 'risk-medium',
+        summary: `${hotspots.join(' ve ')} çevresinde dikkat gerektiren ${active.length} aktif bildirim var. En sık görülen durum: ${topCat}.`
+      };
+    }
+    return {
+      risk: 'Akıcı',
+      riskClass: '',
+      summary: `Bölgede ${active.length} düşük öncelikli bildirim var; genel trafik akışı normal seyrediyor.`
+    };
+  }
+
+  function renderAiBriefing(forceRemote = false) {
+    if (!aiBriefingText || !aiRiskPill) return;
+    const active = incidents.filter(isIncidentActive);
+    const local = buildLocalAiBriefing(active);
+    aiRiskPill.textContent = local.risk;
+    aiRiskPill.className = `ai-risk-pill ${local.riskClass}`;
+    aiBriefingText.textContent = local.summary;
+
+    const prefs = loadPrefs();
+    if (forceRemote && prefs.geminiKey && active.length > 0) {
+      aiBriefingText.textContent = 'Gemini ile canlı şehir özeti hazırlanıyor...';
+      const contextLines = active
+        .slice(0, 8)
+        .map((i) => `- [${CATEGORIES[i.type]?.label || i.type} / ${i.severity}] ${i.road}: ${i.description}`)
+        .join('\n');
+
+      fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(prefs.geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    text: `Sen YolNabız canlı trafik asistanısın. Aşağıdaki aktif bildirimlere göre sürücülere tek paragraflık (en fazla 2 cümle) net Türkçe durum özeti ve tavsiye ver:\n${contextLines}`
+                  }
+                ]
+              }
+            ]
+          })
+        }
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (reply) {
+            aiBriefingText.textContent = reply;
+            showToast('Gemini AI trafik özeti güncellendi.');
+          } else {
+            aiBriefingText.textContent = local.summary;
+          }
+        })
+        .catch(() => {
+          aiBriefingText.textContent = local.summary;
+        });
+    }
   }
 
   // Render Filter Chips & Modal Selectors
@@ -730,6 +853,12 @@
         const sev = SEVERITY_META[inc.severity] || SEVERITY_META.medium;
         const updatesCount = (inc.updates || []).length;
         const ttlMin = getRemainingMinutes(inc);
+        const tags = Array.isArray(inc.tags) && inc.tags.length > 0
+          ? inc.tags
+          : extractIncidentTags(inc.description, inc.severity);
+        const tagHtml = tags.length
+          ? `<div class="tag-row">${tags.map((t) => `<span class="ai-tag">${escapeHtml(t)}</span>`).join('')}</div>`
+          : '';
         return `
           <article class="incident-card" data-id="${escapeHtml(inc.id)}">
             <div class="incident-card-top">
@@ -739,6 +868,7 @@
               <span class="sev-badge sev-${escapeHtml(inc.severity)}">${escapeHtml(sev.label)}</span>
             </div>
             <p class="incident-desc">${escapeHtml(inc.description)}</p>
+            ${tagHtml}
             <div class="incident-meta">
               <span>📍 ${escapeHtml(inc.road || 'Konum pini')}</span>
               <span>👍 ${inc.confirmations} • 💬 ${updatesCount} • ⏳ ${ttlMin} dk</span>
@@ -830,6 +960,7 @@
   function renderAll() {
     renderCategoryChips();
     renderStats();
+    renderAiBriefing(false);
     const filtered = getFilteredIncidents();
     renderMarkers(filtered);
     renderHeatmap(filtered);
@@ -946,6 +1077,9 @@
     if (result.severity && SEVERITY_META[result.severity]) {
       parts.push(`Şiddet: ${SEVERITY_META[result.severity].label}`);
     }
+    if (result.tags && result.tags.length > 0) {
+      parts.push(result.tags.join(' '));
+    }
     aiHintText.textContent = parts.join(' • ');
     aiHint.hidden = parts.length === 0;
   });
@@ -981,6 +1115,7 @@
       resolved: false,
       createdAt: Date.now(),
       expiresAt: Date.now() + getBaseTtlMs(selectedSeverity),
+      tags: extractIncidentTags(incidentDesc.value.trim(), selectedSeverity),
       updates: []
     };
 
@@ -1171,6 +1306,47 @@
     renderAll();
     showToast('Durum güncellemesi eklendi (+10 dk süre uzatıldı).');
   });
+
+  if (refreshAiBriefBtn) {
+    refreshAiBriefBtn.addEventListener('click', () => {
+      renderAiBriefing(true);
+      showToast('AI brifingi güncellendi.');
+    });
+  }
+
+  if (voiceReportBtn) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    voiceReportBtn.addEventListener('click', () => {
+      if (!SpeechRec) {
+        showToast('Tarayıcın sesle yazdırmayı (Web Speech API) desteklemiyor.');
+        return;
+      }
+      const recognition = new SpeechRec();
+      recognition.lang = 'tr-TR';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      voiceReportBtn.classList.add('recording');
+      voiceReportBtn.textContent = '🔴 Dinleniyor...';
+
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          incidentDesc.value = incidentDesc.value
+            ? `${incidentDesc.value.trim()} ${transcript}`
+            : transcript;
+          incidentDesc.dispatchEvent(new Event('input'));
+        }
+      };
+      recognition.onerror = () => {
+        showToast('Ses alınamadı, lütfen mikrofon iznini kontrol et.');
+      };
+      recognition.onend = () => {
+        voiceReportBtn.classList.remove('recording');
+        voiceReportBtn.textContent = '🎙️ Sesle Yazdır';
+      };
+      recognition.start();
+    });
+  }
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
