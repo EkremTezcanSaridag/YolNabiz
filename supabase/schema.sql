@@ -1,73 +1,80 @@
--- YolNabız v2.0 Supabase Postgres + Realtime Schema
+-- YolNabız CrisisOps v3.0 Supabase Postgres + Realtime Schema
 -- Supabase Dashboard -> SQL Editor içine yapıştırıp çalıştırın.
 
-create table if not exists public.incidents (
+create table if not exists public.crisis_incidents (
   id uuid primary key default gen_random_uuid(),
-  type text not null check (type in ('accident', 'traffic', 'roadwork', 'hazard', 'police', 'weather')),
+  category text not null check (
+    category in ('collapse', 'road_blocked', 'medical', 'fire_gas', 'shelter_need', 'flood_landslide')
+  ),
   severity text not null check (severity in ('low', 'medium', 'high')),
-  description text not null check (char_length(description) between 3 and 240),
+  lifecycle text not null default 'reported' check (
+    lifecycle in ('reported', 'verified', 'dispatched', 'in_progress', 'conflicted', 'resolved')
+  ),
+  title text not null check (char_length(title) between 3 and 120),
+  description text not null check (char_length(description) between 3 and 320),
   road text not null default 'Seçilen Konum',
-  reporter text not null default 'Anonim',
+  reporter text not null default 'Saha Bildirimi',
   lat double precision not null,
   lng double precision not null,
+  hazard_radius_m integer not null default 220 check (hazard_radius_m between 50 and 1500),
+  affected_count integer not null default 1 check (affected_count >= 0),
   confirmations integer not null default 1 check (confirmations >= 1),
-  resolved boolean not null default false,
+  dispute_votes integer not null default 0 check (dispute_votes >= 0),
+  assigned_unit_id text,
   tags text[] not null default '{}',
   created_at timestamptz not null default now(),
-  expires_at timestamptz not null default (now() + interval '60 minutes')
+  expires_at timestamptz not null default (now() + interval '90 minutes'),
+  resolved_at timestamptz
 );
 
-create table if not exists public.incident_updates (
+create table if not exists public.crisis_updates (
   id uuid primary key default gen_random_uuid(),
-  incident_id uuid not null references public.incidents(id) on delete cascade,
-  author text not null default 'Kullanıcı',
-  text text not null check (char_length(text) between 1 and 160),
+  incident_id uuid not null references public.crisis_incidents(id) on delete cascade,
+  author text not null default 'Operatör',
+  text text not null check (char_length(text) between 1 and 200),
   created_at timestamptz not null default now()
 );
 
--- Indexes for active incident queries and update timelines
-create index if not exists idx_incidents_active_expires
-  on public.incidents (expires_at desc)
-  where resolved = false;
+create index if not exists idx_crisis_active_expires
+  on public.crisis_incidents (expires_at desc)
+  where lifecycle <> 'resolved';
 
-create index if not exists idx_incident_updates_incident_created
-  on public.incident_updates (incident_id, created_at desc);
+create index if not exists idx_crisis_updates_incident_created
+  on public.crisis_updates (incident_id, created_at desc);
 
--- Row Level Security (public classroom/community demo policies)
-alter table public.incidents enable row level security;
-alter table public.incident_updates enable row level security;
+alter table public.crisis_incidents enable row level security;
+alter table public.crisis_updates enable row level security;
 
-drop policy if exists "incidents_select_public" on public.incidents;
-create policy "incidents_select_public"
-  on public.incidents for select
+drop policy if exists "crisis_select_public" on public.crisis_incidents;
+create policy "crisis_select_public"
+  on public.crisis_incidents for select
   to anon, authenticated
   using (true);
 
-drop policy if exists "incidents_insert_public" on public.incidents;
-create policy "incidents_insert_public"
-  on public.incidents for insert
+drop policy if exists "crisis_insert_public" on public.crisis_incidents;
+create policy "crisis_insert_public"
+  on public.crisis_incidents for insert
   to anon, authenticated
   with check (true);
 
-drop policy if exists "incidents_update_public" on public.incidents;
-create policy "incidents_update_public"
-  on public.incidents for update
+drop policy if exists "crisis_update_public" on public.crisis_incidents;
+create policy "crisis_update_public"
+  on public.crisis_incidents for update
   to anon, authenticated
   using (true)
   with check (true);
 
-drop policy if exists "updates_select_public" on public.incident_updates;
-create policy "updates_select_public"
-  on public.incident_updates for select
+drop policy if exists "crisis_updates_select_public" on public.crisis_updates;
+create policy "crisis_updates_select_public"
+  on public.crisis_updates for select
   to anon, authenticated
   using (true);
 
-drop policy if exists "updates_insert_public" on public.incident_updates;
-create policy "updates_insert_public"
-  on public.incident_updates for insert
+drop policy if exists "crisis_updates_insert_public" on public.crisis_updates;
+create policy "crisis_updates_insert_public"
+  on public.crisis_updates for insert
   to anon, authenticated
   with check (true);
 
--- Enable Realtime replication
-alter publication supabase_realtime add table public.incidents;
-alter publication supabase_realtime add table public.incident_updates;
+alter publication supabase_realtime add table public.crisis_incidents;
+alter publication supabase_realtime add table public.crisis_updates;
